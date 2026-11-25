@@ -44,9 +44,8 @@ module Data.Aeson.Parser.Internal
     , unescapeText
     ) where
 
-import Control.Applicative ((<|>))
 import Control.Monad (when, void)
-import Data.Attoparsec.ByteString.Char8 (Parser, char, decimal, endOfInput, isDigit_w8, signed, string)
+import Data.Attoparsec.ByteString.Char8 (Parser, char, endOfInput, isDigit_w8, signed, string)
 import Data.Function (fix)
 import Data.Functor (($>))
 import Data.Integer.Conversion (byteStringToInteger)
@@ -481,7 +480,14 @@ scientific = do
   let !signedCoeff | positive  =  c
                    | otherwise = -c
 
-  (A.satisfy (\ex -> case ex of W8.LOWER_E -> True; W8.UPPER_E -> True; _ -> False) *>
-      fmap (Sci.scientific signedCoeff . (e +)) (signed decimal)) <|>
-    return (Sci.scientific signedCoeff    e)
+  me <- A.peekWord8
+  if not (me == Just W8.LOWER_E || me == Just W8.UPPER_E)
+  then return (Sci.scientific signedCoeff e)
+  else do
+    exp10 <- A.anyWord8 *> signed (byteStringToInteger <$> A.takeWhile1 isDigit_w8)
+    if exp10 > toInteger (maxBound :: Int) then
+      fail "Scientific notation with exponent too large"
+    else if exp10 < toInteger (minBound :: Int) - toInteger e then
+      fail "Scientific notation with exponent too small"
+    else return (Sci.scientific signedCoeff (e + fromInteger exp10))
 {-# INLINE scientific #-}
