@@ -19,6 +19,7 @@ maintainer:
 stability:     stable
 homepage:      https://github.com/haskell/aeson
 bug-reports:   https://github.com/haskell/aeson/issues
+extra-doc-files: changelog.md
 build-type:    Simple
 tested-with:
   GHC ==8.6.5
@@ -55,6 +56,21 @@ library
     , scientific          >=0.3.7.0  && <0.4
     , text                >=1.2.3.0  && <1.3  || >=2.0 && <2.2
     , vector              >=0.12.0.1 && <0.14
+
+test-suite attoparsec-aeson-tests
+  default-language: Haskell2010
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   tests
+  main-is:          Tests.hs
+  ghc-options:      -Wall
+  build-depends:
+    , aeson
+    , attoparsec
+    , attoparsec-aeson
+    , base
+    , bytestring
+    , tasty
+    , tasty-hunit
 
 source-repository head
   type:     git

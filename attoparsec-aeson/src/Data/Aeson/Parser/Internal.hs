@@ -333,7 +333,7 @@ jstring_ = do
 jstringSlow :: B.ByteString -> Parser Text
 {-# INLINE jstringSlow #-}
 jstringSlow s' = do
-  s <- A.scan startState go <* A.anyWord8
+  s <- A.scan startState go <* skipDoubleQuote
   case unescapeText (B.append s' s) of
     Right r  -> return r
     Left err -> fail $ show err
@@ -342,8 +342,14 @@ jstringSlow s' = do
     go a c
       | a                     = Just False
       | c == W8.DOUBLE_QUOTE  = Nothing
+      | c < 0x20              = Nothing
       | otherwise = let a' = c == W8.BACKSLASH
                     in Just a'
+    skipDoubleQuote = A.peekWord8 >>= \w ->
+      case w of
+        Just W8.DOUBLE_QUOTE -> A.anyWord8 $> ()
+        Just _ -> fail "unescaped control character"
+        Nothing -> fail "string without end"
 
 decodeWith :: Parser Value -> (Value -> Result a) -> L.ByteString -> Maybe a
 decodeWith p to s =
