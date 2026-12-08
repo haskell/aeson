@@ -1,7 +1,8 @@
-cabal-version: >=1.10
+cabal-version: 2.4
 name:          aeson-benchmarks
 version:       0
 build-type:    Simple
+extra-source-files: compile-time/Generic30.hs
 tested-with:
   GHC ==8.6.5
    || ==8.8.4
@@ -27,6 +28,25 @@ flag text2
 library
   default-language: Haskell2010
   build-depends:    base
+
+test-suite aeson-compile-time
+  default-language: Haskell2010
+  type:             exitcode-stdio-1.0
+  main-is:          CompileTime.hs
+  hs-source-dirs:   compile-time
+  ghc-options:      -Wall
+
+  if !impl(ghc >= 9.4)
+    buildable: False
+
+  -- aeson is used by Generic30.hs.
+  build-depends:
+      aeson
+    , base
+    , directory
+    , filepath
+    , process
+    , template-haskell
 
 executable aeson-bench
   default-language: Haskell2010

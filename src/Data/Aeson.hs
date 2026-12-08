@@ -123,6 +123,9 @@ module Data.Aeson
     , genericLiftToEncoding
     , genericParseJSON
     , genericLiftParseJSON
+    -- *** Newtypes for @DerivingVia@
+    -- $derivingvia
+
     -- ** Generic and TH encoding configuration
     , Options
     , defaultOptions
@@ -545,6 +548,61 @@ throwDecodeStrict' = throwDecodeStrict
 -- > > import Data.Sequence as Seq
 -- > > encode (Seq.fromList [1,2,3])
 -- > "[1,2,3]"
+
+-- $derivingvia
+--
+-- #derivingvia#
+-- 'Generically' gives instances using 'defaultOptions'. For other 'Options'
+-- you can define a newtype like it:
+--
+-- @
+-- {-\# LANGUAGE DeriveGeneric, DerivingVia, FlexibleContexts, UndecidableInstances \#-}
+--
+-- import "Data.Aeson"
+-- import "Data.Aeson.Types" ('defaultToEncodingList', 'defaultToJSONList', 'defaultParseJSONList')
+-- import "GHC.Generics"
+--
+-- newtype Snake a = Snake a
+--
+-- snakeOptions :: 'Options'
+-- snakeOptions = 'defaultOptions' { 'fieldLabelModifier' = 'camelTo2' \'_\' }
+--
+-- instance ('Generic' a, 'GToJSON'' 'Value' 'Zero' ('Rep' a), 'GToJSON'' 'Encoding' 'Zero' ('Rep' a))
+--     => 'ToJSON' (Snake a) where
+--     'toJSON' = \\(Snake a) -> 'genericToJSON' snakeOptions a
+--     {-\# INLINE toJSON \#-}
+--     'toEncoding' = \\(Snake a) -> 'genericToEncoding' snakeOptions a
+--     {-\# INLINE toEncoding \#-}
+--     'toJSONList' = 'defaultToJSONList'
+--     {-\# INLINE toJSONList \#-}
+--     'toEncodingList' = 'defaultToEncodingList'
+--     {-\# INLINE toEncodingList \#-}
+--
+-- instance ('Generic' a, 'GFromJSON' 'Zero' ('Rep' a)) => 'FromJSON' (Snake a) where
+--     'parseJSON' = 'fmap' Snake . 'genericParseJSON' snakeOptions
+--     {-\# INLINE parseJSON \#-}
+--     'parseJSONList' = 'defaultParseJSONList'
+--     {-\# INLINE parseJSONList \#-}
+--
+-- data Coord = Coord { xCoord :: Double, yCoord :: Double }
+--     deriving 'Generic'
+--     deriving ('FromJSON', 'ToJSON') via Snake Coord
+-- @
+--
+-- Every method of such an instance has to inline into the instances that are
+-- derived via it. If one does not, GHC takes several times as long to
+-- optimise the derived instances, and they end up larger. That is why the
+-- instances above
+--
+-- * define the list methods, which have defaults: a method that is left to
+--   its default does not inline;
+--
+-- * have an @INLINE@ pragma on every method;
+--
+-- * bind no arguments on the left of the @=@, (i.e., do not write @'toJSON' (Snake a) = …@):
+--   a derived instance does not apply the methods to arguments, and GHC only inlines
+--   a function with an @INLINE@ pragma where it is applied to all the arguments on its
+--   left-hand side.
 
 -- $time
 --
