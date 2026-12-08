@@ -1,3 +1,4 @@
+{-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DefaultSignatures #-}
 {-# LANGUAGE DerivingVia #-}
@@ -32,11 +33,19 @@ module Data.Aeson.Types.ToJSON
     , omitField2
     -- * Generic JSON classes
     , GToJSON'(..)
+    , GToJSON
+    , GToEncoding
     , ToArgs(..)
     , genericToJSON
     , genericToEncoding
     , genericLiftToJSON
     , genericLiftToEncoding
+    , defaultToJSONList
+    , defaultToEncodingList
+    , defaultLiftToJSONList
+    , defaultLiftToEncodingList
+    , defaultLiftToJSONList2
+    , defaultLiftToEncodingList2
     -- * Classes and types for map keys
     , ToJSONKey(..)
     , ToJSONKeyFunction(..)
@@ -165,6 +174,9 @@ class GToJSON' enc arity f where
     -- (with @enc ~ 'Encoding'@ and @arity ~ 'Zero'@)
     -- and 'liftToEncoding' (if the @arity@ is 'One').
     gToJSON :: Options -> ToArgs enc arity a -> f a -> enc
+
+type GToJSON = GToJSON' Value
+type GToEncoding = GToJSON' Encoding
 
 -- | A 'ToArgs' value either stores nothing (for 'ToJSON') or it stores the three
 -- function arguments that encode occurrences of the type parameter (for
@@ -317,10 +329,10 @@ class ToJSON a where
     toEncoding = E.value . toJSON
 
     toJSONList :: [a] -> Value
-    toJSONList = listValue toJSON
+    toJSONList = defaultToJSONList
 
     toEncodingList :: [a] -> Encoding
-    toEncodingList = listEncoding toEncoding
+    toEncodingList = defaultToEncodingList
 
     -- | Defines when it is acceptable to omit a field of this type from a record.
     -- Used by @('.?=')@ operator, and Generics and TH deriving
@@ -334,6 +346,34 @@ class ToJSON a where
 instance (Generic a, GToJSON' Value Zero (Rep a), GToJSON' Encoding Zero (Rep a)) => ToJSON (Generically a) where
     toJSON     = coerce (genericToJSON     defaultOptions :: a -> Value)
     toEncoding = coerce (genericToEncoding defaultOptions :: a -> Encoding)
+    toJSONList = defaultToJSONList
+    toEncodingList = defaultToEncodingList
+    {-# INLINE toJSON #-}
+    {-# INLINE toEncoding #-}
+    {-# INLINE toJSONList #-}
+    {-# INLINE toEncodingList #-}
+
+-- | Default definition of 'toJSONList'
+--
+-- This is especially useful to ensure reasonable compile times for
+-- deriving instances of 'ToJSON' via 'Generically' or other similar newtypes.
+-- See "Data.Aeson#derivingvia" for more details.
+--
+-- @since 2.3.4.0
+defaultToJSONList :: ToJSON a => [a] -> Value
+defaultToJSONList = listValue toJSON
+{-# INLINE defaultToJSONList #-}
+
+-- | Default definition of 'toEncodingList'
+--
+-- This is especially useful to ensure reasonable compile times for
+-- deriving instances of 'ToJSON' via 'Generically' or other similar newtypes.
+-- See "Data.Aeson#derivingvia" for more details.
+--
+-- @since 2.3.4.0
+defaultToEncodingList :: ToJSON a => [a] -> Encoding
+defaultToEncodingList = listEncoding toEncoding
+{-# INLINE defaultToEncodingList #-}
 
 -------------------------------------------------------------------------------
 -- Object key-value pairs
@@ -677,6 +717,34 @@ instance (Generic1 f, GToJSON' Value One (Rep1 f), GToJSON' Encoding One (Rep1 f
 
     liftToEncoding :: forall a. (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> Generically1 f a -> Encoding
     liftToEncoding = coerce (genericLiftToEncoding defaultOptions :: (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> f a -> Encoding)
+    liftToJSONList = defaultLiftToJSONList
+    liftToEncodingList = defaultLiftToEncodingList
+    {-# INLINE liftToJSON #-}
+    {-# INLINE liftToEncoding #-}
+    {-# INLINE liftToJSONList #-}
+    {-# INLINE liftToEncodingList #-}
+
+-- | Default definition of 'liftToJSONList'
+--
+-- This is especially useful to ensure reasonable compile times for
+-- deriving instances of 'ToJSON1' via 'Generically1' or other similar newtypes.
+-- See "Data.Aeson#derivingvia" for more details.
+--
+-- @since 2.3.4.0
+defaultLiftToJSONList :: ToJSON1 f => (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> [f a] -> Value
+defaultLiftToJSONList o f g = listValue (liftToJSON o f g)
+{-# INLINE defaultLiftToJSONList #-}
+
+-- | Default definition of 'liftToEncodingList'
+--
+-- This is especially useful to ensure reasonable compile times for
+-- deriving instances of 'ToJSON1' via 'Generically1' or other similar newtypes.
+-- See "Data.Aeson#derivingvia" for more details.
+--
+-- @since 2.3.4.0
+defaultLiftToEncodingList :: ToJSON1 f => (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> [f a] -> Encoding
+defaultLiftToEncodingList o f g = listEncoding (liftToEncoding o f g)
+{-# INLINE defaultLiftToEncodingList #-}
 
 -- | Lift the standard 'toJSON' function through the type constructor.
 toJSON1 :: (ToJSON1 f, ToJSON a) => f a -> Value
@@ -724,6 +792,20 @@ toEncoding2 = liftToEncoding2 omitField toEncoding toEncodingList omitField toEn
 omitField2 :: (ToJSON2 f, ToJSON a, ToJSON b) => f a b -> Bool
 omitField2 = liftOmitField2 omitField omitField
 {-# INLINE omitField2 #-}
+
+-- | Default definition of 'liftToJSONList2'
+--
+-- @since 2.3.4.0
+defaultLiftToJSONList2 :: ToJSON2 f => (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> (b -> Bool) -> (b -> Value) -> ([b] -> Value) -> [f a b] -> Value
+defaultLiftToJSONList2 oa fa ga ob fb gb = listValue (liftToJSON2 oa fa ga ob fb gb)
+{-# INLINE defaultLiftToJSONList2 #-}
+
+-- | Default definition of 'liftToEncodingList2'
+--
+-- @since 2.3.4.0
+defaultLiftToEncodingList2 :: ToJSON2 f => (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> (b -> Bool) -> (b -> Encoding) -> ([b] -> Encoding) -> [f a b] -> Encoding
+defaultLiftToEncodingList2 oa fa ga ob fb gb = listEncoding (liftToEncoding2 oa fa ga ob fb gb)
+{-# INLINE defaultLiftToEncodingList2 #-}
 
 -------------------------------------------------------------------------------
 -- Encoding functions

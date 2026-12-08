@@ -88,7 +88,6 @@ library
     Data.Aeson.Internal.Unescape
     Data.Aeson.Internal.UnescapeFromText
     Data.Aeson.Parser.Time
-    Data.Aeson.Types.Class
     Data.Aeson.Types.FromJSON
     Data.Aeson.Types.Generic
     Data.Aeson.Types.Internal
