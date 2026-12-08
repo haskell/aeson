@@ -5,8 +5,8 @@ packages: attoparsec-aeson
 packages: text-iso8601
 packages: examples
 packages: benchmarks
-tests: true
-benchmarks: true
+tests: True
+benchmarks: True
 
 allow-newer: hermes-json:attoparsec-iso8601
 
