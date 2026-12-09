@@ -395,7 +395,7 @@ class FromJSON a where
     parseJSON = genericParseJSON defaultOptions
 
     parseJSONList :: Value -> Parser [a]
-    parseJSONList = listParser parseJSON
+    parseJSONList = defaultParseJSONList
 
     -- | Default value for optional fields.
     -- Used by @('.:?=')@ operator, and Generics and TH deriving
@@ -408,6 +408,32 @@ class FromJSON a where
 -- | @since 2.1.0.0
 instance (Generic a, GFromJSON Zero (Rep a)) => FromJSON (Generically a) where
     parseJSON = coerce (genericParseJSON defaultOptions :: Value -> Parser a)
+
+-- | Default definition of 'parseJSONList'
+--
+-- == __Shared loops of default list methods__
+--
+-- The list methods of 'FromJSON', 'ToJSON', etc. ('parseJSONList'...)
+-- have a default implementation using a @NOINLINE@ loop combinator
+-- ('parseListWith'...) so they don't try to optimize a copy of it for every instance.
+--
+-- This incurs an unknown call per element, which is insignificant in the
+-- common case of deriving for a record type. You should also
+-- avoid using lists altogether if serialization performance matters.
+--
+-- Still, for basic types like 'Int', the difference is more noticeable.
+-- To prevent a regression, redefine the methods explicitly
+-- using the corresponding inlineable implementations ('listParser'...).
+--
+-- @since 2.3.4.0
+defaultParseJSONList :: FromJSON a => Value -> Parser [a]
+defaultParseJSONList = parseListWith parseJSON
+{-# INLINE defaultParseJSONList #-}
+
+-- | The loop of 'defaultParseJSONList'.
+parseListWith :: (Value -> Parser a) -> Value -> Parser [a]
+parseListWith = listParser
+{-# NOINLINE parseListWith #-}
 
 -------------------------------------------------------------------------------
 --  Classes and types for map keys
@@ -620,7 +646,7 @@ class FromJSON1 f where
     liftParseJSON = genericLiftParseJSON defaultOptions
 
     liftParseJSONList :: Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser [f a]
-    liftParseJSONList o f g v = listParser (liftParseJSON o f g) v
+    liftParseJSONList = defaultLiftParseJSONList
 
     liftOmittedField :: Maybe a -> Maybe (f a)
     liftOmittedField _ = Nothing
@@ -629,6 +655,20 @@ class FromJSON1 f where
 instance (Generic1 f, GFromJSON One (Rep1 f)) => FromJSON1 (Generically1 f) where
     liftParseJSON :: forall a. Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser (Generically1 f a)
     liftParseJSON = coerce (genericLiftParseJSON defaultOptions :: Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser (f a))
+
+{- Note [Inline functions]
+
+Functions like 'defaultLiftParseJSONList' are defined as lambdas to help inlining:
+functions are only inlined if they are applied to all of their parameters
+bound on the left of @=@.
+-}
+
+-- | Default definition of 'liftParseJSONList'
+--
+-- @since 2.3.4.0
+defaultLiftParseJSONList :: FromJSON1 f => Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser [f a]
+defaultLiftParseJSONList = \o f g -> parseListWith (liftParseJSON o f g)
+{-# INLINE defaultLiftParseJSONList #-}
 
 -- | Lift the standard 'parseJSON' function through the type constructor.
 parseJSON1 :: (FromJSON1 f, FromJSON a) => Value -> Parser (f a)
@@ -663,7 +703,7 @@ class FromJSON2 f where
         -> (Value -> Parser b)
         -> (Value -> Parser [b])
         -> Value -> Parser [f a b]
-    liftParseJSONList2 oa fa ga ob fb gb = listParser (liftParseJSON2 oa fa ga ob fb gb)
+    liftParseJSONList2 = defaultLiftParseJSONList2
 
     liftOmittedField2 :: Maybe a -> Maybe b -> Maybe (f a b)
     liftOmittedField2 _ _ = Nothing
@@ -676,6 +716,22 @@ parseJSON2 = liftParseJSON2 omittedField parseJSON parseJSONList omittedField pa
 -- | @since 2.2.0.0
 omittedField2 :: (FromJSON2 f, FromJSON a, FromJSON b) => Maybe (f a b)
 omittedField2 = liftOmittedField2 omittedField omittedField
+
+-- | Default definition of 'liftParseJSONList2'
+--
+-- @since 2.3.4.0
+defaultLiftParseJSONList2
+    :: FromJSON2 f
+    => Maybe a
+    -> (Value -> Parser a)
+    -> (Value -> Parser [a])
+    -> Maybe b
+    -> (Value -> Parser b)
+    -> (Value -> Parser [b])
+    -> Value -> Parser [f a b]
+defaultLiftParseJSONList2 = \oa fa ga ob fb gb ->
+  parseListWith (liftParseJSON2 oa fa ga ob fb gb)
+{-# INLINE defaultLiftParseJSONList2 #-}
 
 -------------------------------------------------------------------------------
 -- List functions
