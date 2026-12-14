@@ -123,6 +123,9 @@ module Data.Aeson
     , genericLiftToEncoding
     , genericParseJSON
     , genericLiftParseJSON
+    -- *** Newtypes for @DerivingVia@
+    -- $derivingvia
+
     -- ** Generic and TH encoding configuration
     , Options
     , defaultOptions
@@ -545,6 +548,71 @@ throwDecodeStrict' = throwDecodeStrict
 -- > > import Data.Sequence as Seq
 -- > > encode (Seq.fromList [1,2,3])
 -- > "[1,2,3]"
+
+-- $derivingvia
+--
+-- #derivingvia#
+-- 'GHC.Generics.Generically' gives instances using 'defaultOptions'. For other 'Options'
+-- you can define a newtype like it:
+--
+-- @
+-- {-\# LANGUAGE DeriveGeneric, DerivingVia, FlexibleContexts, UndecidableInstances \#-}
+--
+-- import "Data.Aeson"
+-- import "Data.Aeson.Types" ('defaultToEncodingList', 'defaultToJSONList', 'defaultParseJSONList')
+-- import "GHC.Generics"
+--
+-- newtype Snake a = Snake { unSnake :: a }
+--
+-- snakeOptions :: 'Options'
+-- snakeOptions = 'defaultOptions' { 'fieldLabelModifier' = 'camelTo2' \'_\' }
+--
+-- instance ('Generic' a, 'GToJSON' 'Zero' ('Rep' a), 'GToEncoding' 'Zero' ('Rep' a))
+--     => 'ToJSON' (Snake a) where
+--     'toJSON' = 'genericToJSON' snakeOptions . unSnake
+--     {-\# INLINE toJSON \#-}
+--     'toEncoding' = 'genericToEncoding' snakeOptions . unSnake
+--     {-\# INLINE toEncoding \#-}
+--     'toJSONList' = 'defaultToJSONList'
+--     {-\# INLINE toJSONList \#-}
+--     'toEncodingList' = 'defaultToEncodingList'
+--     {-\# INLINE toEncodingList \#-}
+--
+-- instance ('Generic' a, 'GFromJSON' 'Zero' ('Rep' a)) => 'FromJSON' (Snake a) where
+--     'parseJSON' = 'fmap' Snake . 'genericParseJSON' snakeOptions
+--     {-\# INLINE parseJSON \#-}
+--     'parseJSONList' = 'defaultParseJSONList'
+--     {-\# INLINE parseJSONList \#-}
+--
+-- data Coord = Coord { xCoord :: Double, yCoord :: Double }
+--     deriving 'Generic'
+--     deriving ('FromJSON', 'ToJSON') via Snake Coord
+-- @
+--
+-- The methods of such an instance have to inline into the instances that are
+-- derived via it. Where one with generic code in it does not, GHC takes
+-- several times as long to optimise the derived instances, and they end up
+-- larger ([GHC #28272](https://gitlab.haskell.org/ghc/ghc/-/issues/28272)).
+-- That is why the instances above
+--
+-- * define the list methods instead of leaving them to their defaults: a
+--   defaulted method of that size does not inline
+--   ([GHC #28293](https://gitlab.haskell.org/ghc/ghc/-/issues/28293)).
+--   'omitField' and 'omittedField' are small and can stay defaulted;
+--
+-- * have an @INLINE@ pragma on every method they define;
+--
+-- * bind no arguments on the left of the @=@ (i.e., do not write
+--   @'toJSON' (Snake a) = …@): a derived instance does not apply the methods
+--   to arguments, and GHC only inlines a function with an @INLINE@ pragma
+--   where it is applied to all the arguments on its left-hand side
+--   ([GHC #28274](https://gitlab.haskell.org/ghc/ghc/-/issues/28274)).
+--
+-- The same rules apply to a newtype with instances of 'FromJSON1' and
+-- 'ToJSON1', like 'GHC.Generics.Generically1', using
+-- 'Data.Aeson.Types.defaultLiftParseJSONList',
+-- 'Data.Aeson.Types.defaultLiftToJSONList' and
+-- 'Data.Aeson.Types.defaultLiftToEncodingList'.
 
 -- $time
 --

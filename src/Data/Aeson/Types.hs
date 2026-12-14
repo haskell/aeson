@@ -96,12 +96,23 @@ module Data.Aeson.Types
     , ToArgs
     , Zero
     , One
+
+    -- *** Generic implementations
     , genericToJSON
-    , genericLiftToJSON
     , genericToEncoding
+    , defaultToJSONList
+    , defaultToEncodingList
+    , genericLiftToJSON
     , genericLiftToEncoding
+    , defaultLiftToJSONList
+    , defaultLiftToEncodingList
+    , defaultLiftToJSONList2
+    , defaultLiftToEncodingList2
     , genericParseJSON
+    , defaultParseJSONList
     , genericLiftParseJSON
+    , defaultLiftParseJSONList
+    , defaultLiftParseJSONList2
 
     -- * Inspecting @'Value's@
     , withObject
@@ -175,7 +186,9 @@ module Data.Aeson.Types
     ) where
 
 import Data.Aeson.Encoding (Encoding, unsafeToEncoding, fromEncoding, Series, pairs)
-import Data.Aeson.Types.Class
+import Data.Aeson.Types.Generic (One, Zero)
+import Data.Aeson.Types.FromJSON
+import Data.Aeson.Types.ToJSON
 import Data.Aeson.Types.Internal
 import Data.Foldable (toList)
 
