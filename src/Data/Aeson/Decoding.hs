@@ -18,6 +18,7 @@ module Data.Aeson.Decoding (
 
 import           Control.Monad.Catch                 (MonadThrow (..))
 import           Data.Aeson.Types.Internal           (AesonException (..), formatError)
+import           GHC.Stack                           (HasCallStack)
 
 import qualified Data.Aeson.Types                    as A
 import qualified Data.ByteString                     as BS
@@ -53,7 +54,7 @@ eitherDecodeStrict bs = unResult (toResultValue (bsToTokens bs)) Left $ \v bs' -
     A.IError path msg -> Left $ formatError path msg
 
 -- | Like 'decodeStrict' but throws an 'AesonException' when decoding fails.
-throwDecodeStrict :: forall a m. (A.FromJSON a, MonadThrow m) => BS.ByteString -> m a
+throwDecodeStrict :: forall a m. (HasCallStack, A.FromJSON a, MonadThrow m) => BS.ByteString -> m a
 throwDecodeStrict bs = unResult (toResultValue (bsToTokens bs)) (throwM . AesonException) $ \v bs' -> case A.ifromJSON v of
     A.ISuccess x
         | bsSpace bs' -> pure x
@@ -85,7 +86,7 @@ eitherDecode bs = unResult (toResultValue (lbsToTokens bs)) Left $ \v bs' -> cas
 -- | Like 'decode' but throws an 'AesonException' when decoding fails.
 --
 -- 'throwDecode' is in @aeson@ since 2.1.2.0, but this variant is added later.
-throwDecode :: forall a m. (A.FromJSON a, MonadThrow m) => LBS.ByteString -> m a
+throwDecode :: forall a m. (HasCallStack, A.FromJSON a, MonadThrow m) => LBS.ByteString -> m a
 throwDecode bs = unResult (toResultValue (lbsToTokens bs)) (throwM . AesonException) $ \v bs' -> case A.ifromJSON v of
     A.ISuccess x
         | lbsSpace bs'  -> pure x
@@ -121,7 +122,7 @@ eitherDecodeStrictText bs = unResult (toResultValue (textToTokens bs)) Left $ \v
 -- | Like 'decodeStrictText' but throws an 'AesonException' when decoding fails.
 --
 -- @since 2.2.1.0
-throwDecodeStrictText :: forall a m. (A.FromJSON a, MonadThrow m) => T.Text -> m a
+throwDecodeStrictText :: forall a m. (HasCallStack, A.FromJSON a, MonadThrow m) => T.Text -> m a
 throwDecodeStrictText bs = unResult (toResultValue (textToTokens bs)) (throwM . AesonException) $ \v bs' -> case A.ifromJSON v of
     A.ISuccess x
         | textSpace bs' -> pure x

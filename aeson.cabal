@@ -180,6 +180,7 @@ test-suite aeson-tests
     Regression.Issue687
     Regression.Issue967
     Regression.Issue1138
+    Regression.Issue1187
     Regression.Issue1198
     RFC8785
     SerializationFormatSpec
@@ -211,6 +212,7 @@ test-suite aeson-tests
     , Diff                  >=0.4    && <0.6  || ^>=1.0.2
     , directory
     , dlist
+    , exceptions
     , filepath
     , generic-deriving      >=1.10   && <1.15
     , generically

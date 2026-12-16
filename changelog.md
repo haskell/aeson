@@ -1,5 +1,9 @@
 For the latest version of this document, please see [https://github.com/haskell/aeson/blob/master/changelog.md](https://github.com/haskell/aeson/blob/master/changelog.md).
 
+## Upcoming
+
+* Add `HasCallStack` constraint to `throwDecode`, `throwDecode'`, `throwDecodeStrict`, `throwDecodeStrict'`, and `throwDecodeStrictText`.
+
 ### 2.3.3.0 - 2026-11-23
 
 * Parse `Version` in linear time. Previously, `parseJSON` and `fromJSONKey`
