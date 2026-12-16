@@ -176,6 +176,7 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as L
 import Data.Aeson.Decoding (decode, eitherDecode, throwDecode, decodeStrict, eitherDecodeStrict, throwDecodeStrict)
 import Data.Aeson.Decoding (decodeStrictText, eitherDecodeStrictText, throwDecodeStrictText)
+import GHC.Stack (HasCallStack)
 
 -- $setup
 -- >>> :set -XOverloadedStrings
@@ -283,7 +284,7 @@ eitherDecodeFileStrict' = eitherDecodeFileStrict
 --
 -- @since 2.1.2.0
 --
-throwDecode' :: forall a m. (FromJSON a, MonadThrow m) => L.ByteString -> m a
+throwDecode' :: forall a m. (HasCallStack, FromJSON a, MonadThrow m) => L.ByteString -> m a
 throwDecode' = throwDecode
 {-# INLINE throwDecode' #-}
 
@@ -293,7 +294,7 @@ throwDecode' = throwDecode
 --
 -- @since 2.1.2.0
 --
-throwDecodeStrict' :: forall a m. (FromJSON a, MonadThrow m) => B.ByteString -> m a
+throwDecodeStrict' :: forall a m. (HasCallStack, FromJSON a, MonadThrow m) => B.ByteString -> m a
 throwDecodeStrict' = throwDecodeStrict
 {-# INLINE throwDecodeStrict' #-}
 

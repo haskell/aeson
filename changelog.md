@@ -7,6 +7,7 @@ For the latest version of this document, please see [https://github.com/haskell/
   with integer types.
 * Improve performance of `listParser`, and make its error message on
   non-arrays consistent with `parseJSON` for lists.
+* Add `HasCallStack` constraint to `throwDecode`, `throwDecode'`, `throwDecodeStrict`, `throwDecodeStrict'`, and `throwDecodeStrictText`.
 
 ### 2.3.3.0 - 2026-11-23
 
