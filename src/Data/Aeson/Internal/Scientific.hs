@@ -91,23 +91,21 @@ scanScientific' kont err input0 = state_start input0 where
 
     go_sci_pos :: Integer -> Int -> Text -> Int -> Text -> r
     go_sci_pos !coef !exp10 !text2 !n !text = case T.uncons text of
-        Nothing                       -> kont sci text
-        Just (c, text')
-            | '0' <= c, c <= '9'      -> go_sci_pos coef exp10 text2 (n + 1) text'
-            | otherwise               -> kont sci text
+        Just (c, text') | '0' <= c, c <= '9'      -> go_sci_pos coef exp10 text2 (n + 1) text'
+        _ | exp10' <= toInteger (maxBound :: Int) -> kont sci text
+          | otherwise -> err "Scientific notation with exponent too large"
       where
-        exp10' = fromInteger (textToInteger (T.take n text2))
-        sci = Sci.scientific coef (exp10 + exp10')
+        exp10' = textToInteger (T.take n text2)
+        sci = Sci.scientific coef (exp10 + fromInteger exp10')
 
     go_sci_neg :: Integer -> Int -> Text -> Int -> Text -> r
     go_sci_neg !coef !exp10 !text2 !n !text = case T.uncons text of
-        Nothing                       -> kont sci text
-        Just (c, text')
-            | '0' <= c, c <= '9'  -> go_sci_neg coef exp10 text2 (n + 1) text'
-            | otherwise               -> kont sci text
+        Just (c, text') | '0' <= c, c <= '9'  -> go_sci_neg coef exp10 text2 (n + 1) text'
+        _ | exp10' <= - toInteger (minBound - exp10 :: Int) -> kont sci text
+          | otherwise -> err "Scientific notation with exponent too small"
       where
-        exp10' = fromInteger (textToInteger (T.take n text2))
-        sci = Sci.scientific coef (exp10 - exp10')
+        exp10' = textToInteger (T.take n text2)
+        sci = Sci.scientific coef (exp10 - fromInteger exp10')
 
     errEnd   = err "Unexpected end-of-input while parsing number literal"
     errUnx c = err $ "Unexpected " ++ show c ++ " while parsing number literal"
