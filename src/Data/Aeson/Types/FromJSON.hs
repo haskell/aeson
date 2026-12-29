@@ -1698,7 +1698,7 @@ instance FromJSONKey Double where
         "NaN"   -> pure (0/0)
         "+inf"  -> pure (1/0)
         "-inf"  -> pure (negate 1/0)
-        _       -> Scientific.toRealFloat <$> parseScientificText t
+        _       -> prependContext "Double" $ Scientific.toRealFloat <$> parseScientificText t
 
 instance FromJSON Float where
     parseJSON = parseRealFloat "Float"
@@ -1708,7 +1708,7 @@ instance FromJSONKey Float where
         "NaN"  -> pure (0/0)
         "+inf" -> pure (1/0)
         "-inf" -> pure (negate 1/0)
-        _      -> Scientific.toRealFloat <$> parseScientificText t
+        _      -> prependContext "Float" $ Scientific.toRealFloat <$> parseScientificText t
 
 instance (FromJSON a, Integral a) => FromJSON (Ratio a) where
     parseJSON n@(Number _) = withBoundedScientific "Ratio" (($!) pure . realToFrac) n
