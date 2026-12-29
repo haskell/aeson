@@ -1,5 +1,11 @@
 For the latest version of this document, please see [https://github.com/haskell/aeson/blob/master/changelog.md](https://github.com/haskell/aeson/blob/master/changelog.md).
 
+### 2.3.3.1 - Upcoming
+
+* Reject large exponents when parsing scientific notation in object keys.
+* Add context to error messages in FromJSONKey Double/Float, for consistency
+  with integer types.
+
 ### 2.3.3.0 - 2026-11-23
 
 * Parse `Version` in linear time. Previously, `parseJSON` and `fromJSONKey`

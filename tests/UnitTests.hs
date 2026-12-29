@@ -40,6 +40,7 @@ import Data.Aeson.Types
 import Data.Char (toUpper, GeneralCategory(Control,Surrogate), generalCategory)
 import Data.Fixed (Nano)
 import Data.HashMap.Strict (HashMap)
+import Data.Map (Map)
 import Data.Kind (Type)
 import Data.List (isSuffixOf)
 import Data.Scientific (Scientific, scientific)
@@ -534,6 +535,18 @@ veryBigExponent = do
     bigErr (eitherDecodeStrictText big)
   assertEqual "Reject very negative exponent even in Value (Strict Text)"
     smallErr (eitherDecodeStrictText small)
+  let bigKey = fromString $ "{\"" ++ big ++ "\": true}"
+      smallKey = fromString $ "{\"" ++ small ++ "\": true}"
+      bigKeyErr ty = Left $ "Error in $['" ++ big ++ "']: parsing " ++ ty ++ " failed, Scientific notation with exponent too large"
+      smallKeyErr ty = Left $ "Error in $['" ++ small ++ "']: parsing " ++ ty ++ " failed, Scientific notation with exponent too small"
+  assertEqual "Reject very large exponent in Integer key"
+    (bigKeyErr "Integer") (eitherDecode bigKey :: Either String (Map Integer Value))
+  assertEqual "Reject very negative exponent in Integer key"
+    (smallKeyErr "Integer") (eitherDecode smallKey :: Either String (Map Integer Value))
+  assertEqual "Reject very large exponent in Double key"
+    (bigKeyErr "Double") (eitherDecode bigKey :: Either String (Map Double Value))
+  assertEqual "Reject very negative exponent in Double key"
+    (smallKeyErr "Double") (eitherDecode smallKey :: Either String (Map Double Value))
 
 -------------------------------------------------------------------------------
 -- Tests trees
