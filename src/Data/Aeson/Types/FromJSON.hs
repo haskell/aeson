@@ -394,10 +394,7 @@ class FromJSON a where
     parseJSON = genericParseJSON defaultOptions
 
     parseJSONList :: Value -> Parser [a]
-    parseJSONList = withArray "[]" $ \a ->
-          zipWithM (parseIndexedJSON parseJSON) [0..]
-        . V.toList
-        $ a
+    parseJSONList = listParser parseJSON
 
     -- | Default value for optional fields.
     -- Used by @('.:?=')@ operator, and Generics and TH deriving
@@ -665,8 +662,7 @@ class FromJSON2 f where
         -> (Value -> Parser b)
         -> (Value -> Parser [b])
         -> Value -> Parser [f a b]
-    liftParseJSONList2 oa fa ga ob fb gb = withArray "[]" $ \vals ->
-        fmap V.toList (V.mapM (liftParseJSON2 oa fa ga ob fb gb) vals)
+    liftParseJSONList2 oa fa ga ob fb gb = listParser (liftParseJSON2 oa fa ga ob fb gb)
 
     liftOmittedField2 :: Maybe a -> Maybe b -> Maybe (f a b)
     liftOmittedField2 _ _ = Nothing
@@ -686,8 +682,8 @@ omittedField2 = liftOmittedField2 omittedField omittedField
 
 -- | Helper function to use with 'liftParseJSON'. See 'Data.Aeson.ToJSON.listEncoding'.
 listParser :: (Value -> Parser a) -> Value -> Parser [a]
-listParser f (Array xs) = fmap V.toList (V.imapM (\i x -> f x <?> Index i) xs)
-listParser _ v          = typeMismatch "Array" v
+listParser f (Array xs) = zipWithM (parseIndexedJSON f) [0..] (V.toList xs)
+listParser _ v          = prependContext "[]" $ typeMismatch "Array" v
 {-# INLINE listParser #-}
 
 -------------------------------------------------------------------------------
