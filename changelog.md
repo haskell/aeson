@@ -1,6 +1,6 @@
 For the latest version of this document, please see [https://github.com/haskell/aeson/blob/master/changelog.md](https://github.com/haskell/aeson/blob/master/changelog.md).
 
-### 2.3.3.1 - Upcoming
+### 2.3.4.0 - Upcoming
 
 * Reject large exponents when parsing scientific notation in object keys.
 * Add context to error messages in FromJSONKey Double/Float, for consistency
@@ -8,6 +8,39 @@ For the latest version of this document, please see [https://github.com/haskell/
 * Improve performance of `listParser`, and make its error message on
   non-arrays consistent with `parseJSON` for lists.
 * Add `HasCallStack` constraint to `throwDecode`, `throwDecode'`, `throwDecodeStrict`, `throwDecodeStrict'`, and `throwDecodeStrictText`.
+
+* Speed up compilation of default implementations of list methods `parseJSONList`,
+  `toJSONList`, `toEncodingList`, and their lifted variants by sharing the loop code.
+
+  This may reduce the performance of `parseJSON` and `toEncoding` for lists of
+  user-defined types (for `toJSON` the effect is negligible), especially with
+  newtypes and enums. To recover inlining, redefine
+  `parseJSONList = listParser parseJSON` and `toEncodingList = listEncoding toEncoding`.
+  For TH-derived instances, this is done automatically for newtypes and enums.
+
+  If performance matters, consider also using `Vector` instead of lists.
+
+* Speed up compilation of `Generically`-derived instances.
+
+* Add `defaultParseJSONList`, `defaultToJSONList`, `defaultToEncodingList`,
+  and their lifted variants for `FromJSON1`, `ToJSON1`, `FromJSON2`, `ToJSON2`.
+
+  Use them to define the list methods for newtypes meant to support deriving-via
+  (e.g., variants of `Generically` with custom options) and mark all of the
+  methods as `INLINE` to make deriving-via instances compile faster.
+
+  See the documentation in `Data.Aeson` for more details.
+
+  ```hs
+  instance (Generic a, GFromJSON Zero (Rep a)) => FromJSON (MyGenerically a) where
+    parseJSON = fmap MyGenerically . genericParseJSON myOptions
+    {-# INLINE parseJSON #-}
+    parseJSONList = defaultParseJSONList
+    {-# INLINE parseJSONList #-}
+    -- ^ Add this for faster compile times!
+  ```
+
+* Add `GToJSON` and `GToEncoding`.
 
 ### 2.3.3.0 - 2026-11-23
 
