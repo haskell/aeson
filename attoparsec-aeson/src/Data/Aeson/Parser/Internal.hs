@@ -62,10 +62,8 @@ import qualified Data.Aeson.KeyMap as KM
 import qualified Data.Attoparsec.ByteString as A
 import qualified Data.Attoparsec.Lazy as L
 import qualified Data.ByteString as B
-import qualified Data.ByteString.Builder as B
 import qualified Data.ByteString.Lazy as BSL
 import qualified Data.ByteString.Lazy as L
-import qualified Data.ByteString.Lazy.Char8 as C
 import qualified Data.ByteString.Unsafe as B
 import qualified Data.Scientific as Sci
 import qualified Data.Vector as Vector (empty, fromList, fromListN, reverse)
@@ -378,30 +376,19 @@ eitherDecodeWith p to s =
   where
     buildMsg :: L.ByteString -> [String] -> String -> String
     buildMsg notYetParsed [] msg = msg ++ formatErrorLine notYetParsed
-    buildMsg notYetParsed (expectation:_) msg =
-      msg ++ ". Expecting " ++ expectation ++ formatErrorLine notYetParsed
+    buildMsg notYetParsed (ctx:_) msg =
+      msg ++ " in " ++ ctx ++ formatErrorLine notYetParsed
 {-# INLINE eitherDecodeWith #-}
 
 -- | Grab the first 100 bytes from the non parsed portion and
 -- format to get nicer error messages
 formatErrorLine :: L.ByteString -> String
-formatErrorLine bs =
-  C.unpack .
-  -- if formatting results in empty ByteString just return that
-  -- otherwise construct the error message with the bytestring builder
-  (\bs' ->
-     if BSL.null bs'
-       then BSL.empty
-       else
-         B.toLazyByteString $
-         B.stringUtf8 " at '" <> B.lazyByteString bs' <> B.stringUtf8 "'"
-  ) .
-  -- if newline is present cut at that position
-  BSL.takeWhile (10 /=) .
-  -- remove spaces, CR's, tabs, backslashes and quotes characters
-  BSL.filter (`notElem` [9, 13, 32, 34, 47, 92]) .
-  -- take 100 bytes
-  BSL.take 100 $ bs
+formatErrorLine bs | BSL.null bs = ""
+formatErrorLine bs = " at `" ++ BSL.foldr pretty "`" (BSL.take 100 bs)
+  where
+    pretty W8.LF = ("\\n" ++)
+    pretty n | n < 0x20 || 0x80 <= n = \s -> '\\' : show n ++ s
+    pretty n = (toEnum (fromIntegral n) :)
 
 eitherDecodeStrictWith :: Parser Value -> (Value -> IResult a) -> B.ByteString
                        -> Either (JSONPath, String) a
