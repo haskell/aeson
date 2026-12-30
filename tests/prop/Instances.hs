@@ -22,7 +22,6 @@ import Functions
 import Test.QuickCheck (Arbitrary(..), elements, oneof)
 import Types
 import qualified Data.DList as DList
-import qualified Data.HashMap.Strict as HM
 import qualified Network.URI as URI
 
 import Data.Orphans ()
@@ -63,11 +62,6 @@ instance ApproxEq Double where
     a =~ b
       | isNaN a && isNaN b = True
       | otherwise          = approxEq a b
-
-instance (ApproxEq k, Eq v) => ApproxEq (HM.HashMap k v) where
-    a =~ b = and $ zipWith eq (HM.toList a) (HM.toList b)
-      where
-        eq (x,y) (u,v) = x =~ u && y == v
 
 -- Test-related types.
 

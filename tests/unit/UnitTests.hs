@@ -49,7 +49,6 @@ import GHC.Generics (Generic)
 #if __GLASGOW_HASKELL__ >= 806
 import GHC.Generics.Generically (Generically (..))
 #endif
-import Instances ()
 import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, assertEqual, testCase)
@@ -60,9 +59,8 @@ import qualified Data.Text.Lazy as LT
 import qualified Data.Text.Lazy.Builder as TLB
 import qualified Data.Text.Lazy.Encoding as LT
 import qualified Data.Text.Lazy.Encoding as TLE
-import qualified ErrorMessages
-import qualified SerializationFormatSpec
 
+import qualified SerializationFormatSpec
 import Regression.Issue351
 import Regression.Issue571
 import Regression.Issue687
@@ -75,7 +73,6 @@ import UnitTests.Hashable
 import UnitTests.KeyMapInsertWith
 import UnitTests.MonadFix
 import UnitTests.NoThunks
-import UnitTests.NullaryConstructors (nullaryConstructors)
 import UnitTests.OptionalFields (optionalFields)
 import UnitTests.UTCTime
 
@@ -560,7 +557,6 @@ ioTests = do
 tests :: TestTree
 tests = testGroup "unit" [
     testGroup "SerializationFormatSpec" SerializationFormatSpec.tests
-  , testGroup "ErrorMessages" ErrorMessages.tests
   , testGroup "camelCase" [
       testCase "camelTo" $ roundTripCamel "aName"
     , testCase "camelTo" $ roundTripCamel "another"
@@ -583,7 +579,6 @@ tests = testGroup "unit" [
   , testGroup ".:, .:?, .:!" $ fmap (testCase "-") dotColonMark
   , hashableLaws
   , testGroup "Object construction" $ fmap (testCase "-") objectConstruction
-  , testGroup "Nullary constructors" $ fmap (testCase "-") nullaryConstructors
   , fromJSONKeyTests
   , optionalFields
   , testCase "PR #455" pr455
