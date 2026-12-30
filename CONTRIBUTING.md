@@ -59,43 +59,40 @@ import Qux (Q(..), q)
 import qualified A
 ```
 
-## Development Workflow (If you plan on using Stack)
+## Development Workflow
 
-Here we outline a general workflow new contributors could adopt for a nice incremental development experience.
+To run aeson tests:
 
-The root folder consists of two stack-*.yaml config files.
+```
+cabal test
+```
 
-1. stack-nightly.yaml - Config file defines all the settings to build and test any changes.
-2. stack-bench.yaml - Used to run benchmark tests.
-3. stack-ffi-unescape.yaml - This is for replacing certain parts with a C-implementation.
+Available test suites are `unit`, `prop`, `gold`. For most small fixes you
+can run just `unit` while iterating, and then run the rest once you're done.
 
-Therefore, a ghci development experience would be:
+```
+cabal test unit  # Quick tests and regression tests
+cabal test prop  # More expensive tests
+cabal test gold  # Many golden tests
+```
 
-1. `stack ghci --stack-yaml stack-nightly.yaml --test`
-2. :r to recompile
-3. `main` to run all tests, or `:main --pattern Foo` to run specific tests matched by pattern.
+To run all tests, including subpackages attoparsec-aeson and text-iso8601
+(this is generally not necessary):
 
-Some discussion on this topic can also be found here [here](https://github.com/bos/aeson/issues/733)
-
-Of course before submitting a PR, the following steps are recommended:
-
-1. 'stack test --stack-yaml stack-nightly.yaml` - Run the entire suite of tests
-2. `make hlint` - Run hlint on the source folders.
-3. 'stack test --stack-yaml stack-bench.yaml` - Run the benchmark tests if you believe your changes could affect the benchmarks.
-
-## Development Workflow (If you plan on using Cabal)
+```
+cabal test all
+```
 
 A ghci development experience would be:
 
-1. `cabal new-repl aeson-tests`
+1. `cabal repl unit`
 2. `:r` to recompile
-3. `Main.main`  to run all tests, or `:m Main; :main --pattern Foo` to run specific tests matched by pattern.
+3. `Main.main` to run tests, or `:m Main; :main --pattern Foo` to run specific tests matched by pattern.
 
 Of course before submitting a PR, the following steps are recommended:
 
-1. `cabal new-test` - Run the entire suite of tests
-2. `make hlint` - Run hlint on the source folders.
-3. Uncomment the `benchmarks` line in `cabal.project` - Run the benchmark tests if you believe your changes could affect the benchmarks.
+1. `cabal test` - Run the entire suite of tests
+2. Uncomment the `benchmarks` line in `cabal.project` - Run the benchmark tests if you believe your changes could affect the benchmarks.
 
 ### Running benchmarks
 

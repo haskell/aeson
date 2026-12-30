@@ -1,6 +1,4 @@
-module JSONTestSuite (tests) where
-
-import Test.Tasty (TestTree, testGroup)
+import Test.Tasty (TestTree, defaultMain, testGroup)
 import Data.Either.Compat (isLeft, isRight)
 import Test.Tasty.HUnit ( testCase, assertBool )
 import Test.Tasty.Golden (goldenVsStringDiff)
@@ -22,6 +20,21 @@ import qualified Data.Aeson.Decoding.ByteString as D
 import qualified Data.Aeson.Decoding.ByteString.Lazy as D
 import qualified Data.Aeson.Decoding.Text as D
 
+suitePath :: String
+suitePath = "tests/gold"
+
+-- Build a collection of tests based on the current contents of the
+-- gold test directories.
+
+main :: IO ()
+main = do
+  let suites = ["test_parsing", "test_transform"]
+  testPaths <- fmap (sort . concat) . forM suites $ \suite -> do
+    let dir = suitePath </> suite
+    entries <- getDirectoryContents dir
+    let ok name = takeExtension name == ".json"
+    return . map (dir </>) . filter ok $ entries
+  defaultMain $ testGroup "JSONTestSuite" $ map jsonTestSuiteTest testPaths
 
 jsonTestSuiteTest :: FilePath -> TestTree
 jsonTestSuiteTest path = case take 2 fileName of
@@ -37,29 +50,29 @@ jsonTestSuiteTest path = case take 2 fileName of
     diff ref new = ["diff", "-u", ref, new]
 
     positive = testGroup fileName
-        [ goldenVsStringDiff "decode" diff ("tests" </>  "JSONTestSuite" </> "results" </> fileName -<.> "txt") $ do
+        [ goldenVsStringDiff "decode" diff (suitePath </> "results" </> fileName -<.> "txt") $ do
             payload <- B.readFile path
             let result = eitherDecodeStrict payload :: Either String Value
             assertBool (show result) (isRight result)
             return (LBS8.pack (show result ++ "\n"))
 
-        , goldenVsStringDiff "decode via tokens" diff ("tests" </>  "JSONTestSuite" </> "results" </> fileName -<.> "txt") $ do
+        , goldenVsStringDiff "decode via tokens" diff (suitePath </> "results" </> fileName -<.> "txt") $ do
             payload <- B.readFile path
             let result = D.eitherDecodeStrict payload :: Either String Value
             assertBool (show result) (isRight result)
             return (LBS8.pack (show result ++ "\n"))
 
-        , goldenVsStringDiff "tokens bs" diff ("tests" </>  "JSONTestSuite" </> "results" </> fileName -<.> "tok") $ do
+        , goldenVsStringDiff "tokens bs" diff (suitePath </> "results" </> fileName -<.> "tok") $ do
             payload <- B.readFile path
             let result = D.bsToTokens payload
             return (LBS8.pack (unlines (showTokens (const []) result)))
 
-        , goldenVsStringDiff "tokens lbs" diff ("tests" </>  "JSONTestSuite" </> "results" </> fileName -<.> "tok") $ do
+        , goldenVsStringDiff "tokens lbs" diff (suitePath </> "results" </> fileName -<.> "tok") $ do
             payload <- L.readFile path
             let result = D.lbsToTokens payload
             return (LBS8.pack (unlines (showTokens (const []) result)))
 
-        , goldenVsStringDiff "tokens text" diff ("tests" </>  "JSONTestSuite" </> "results" </> fileName -<.> "tok") $ do
+        , goldenVsStringDiff "tokens text" diff (suitePath </> "results" </> fileName -<.> "tok") $ do
             payload' <- B.readFile path
             case TE.decodeUtf8' payload' of
                 Left exc -> fail $ show exc -- successful test shouldn't fail.
@@ -89,17 +102,17 @@ jsonTestSuiteTest path = case take 2 fileName of
                     let result4 = D.eitherDecodeStrictText payloadT :: Either String Value
                     assertBool ("text:" ++ show result4) (isLeft result4)
 
-        , goldenVsStringDiff "tokens bs" diff ("tests" </>  "JSONTestSuite" </> "results" </> fileName -<.> "tok") $ do
+        , goldenVsStringDiff "tokens bs" diff (suitePath </> "results" </> fileName -<.> "tok") $ do
             payload <- B.readFile path
             let result = D.bsToTokens payload
             return (LBS8.pack (unlines (showTokens (const []) result)))
 
-        , goldenVsStringDiff "tokens lbs" diff ("tests" </>  "JSONTestSuite" </> "results" </> fileName -<.> "tok") $ do
+        , goldenVsStringDiff "tokens lbs" diff (suitePath </> "results" </> fileName -<.> "tok") $ do
             payload <- L.readFile path
             let result = D.lbsToTokens payload
             return (LBS8.pack (unlines (showTokens (const []) result)))
 
-        , goldenVsStringDiff "tokens text" diff ("tests" </>  "JSONTestSuite" </> "results" </> fileName -<.> "ttok") $ do
+        , goldenVsStringDiff "tokens text" diff (suitePath </> "results" </> fileName -<.> "ttok") $ do
             payload' <- B.readFile path
             case TE.decodeUtf8' payload' of
                 Left _exc -> do
@@ -127,21 +140,6 @@ showTkRecord :: Show e => (k -> [String]) -> TkRecord k e -> [String]
 showTkRecord kont (TkPair x k)    = ("TkPair " ++ show x) : showTokens (showTkRecord kont) k
 showTkRecord kont (TkRecordEnd k) = "TkRecordEnd" : kont k
 showTkRecord _    (TkRecordErr e) = ["TkRecordErr " ++ show e]
-
-
--- Build a collection of tests based on the current contents of the
--- JSONTestSuite test directories.
-
-tests :: IO TestTree
-tests = do
-  let suitePath = "tests/JSONTestSuite"
-  let suites = ["test_parsing", "test_transform"]
-  testPaths <- fmap (sort . concat) . forM suites $ \suite -> do
-    let dir = suitePath </> suite
-    entries <- getDirectoryContents dir
-    let ok name = takeExtension name == ".json"
-    return . map (dir </>) . filter ok $ entries
-  return $ testGroup "JSONTestSuite" $ map jsonTestSuiteTest testPaths
 
 -- The set expected-to-be-failing JSONTestSuite tests.
 -- Not all of these failures are genuine bugs.

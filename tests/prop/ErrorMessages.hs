@@ -18,7 +18,7 @@ import Data.Proxy (Proxy(..))
 import Data.Sequence (Seq)
 import Instances ()
 import Numeric.Natural (Natural)
-import Test.Tasty (TestTree, TestName)
+import Test.Tasty (TestTree, TestName, testGroup)
 import Test.Tasty.Golden.Advanced (goldenTest)
 import qualified Data.ByteString.Lazy.Char8 as L
 import qualified Data.HashMap.Strict as HM
@@ -30,11 +30,11 @@ import Data.Semigroup ((<>))
 import Encoders
 import Types
 
-tests :: [TestTree]
-tests =
-  [ aesonGoldenTest "simple" "tests/golden/simple.expected" output
-  , aesonGoldenTest "generic" "tests/golden/generic.expected" (outputGeneric G)
-  , aesonGoldenTest "generic" "tests/golden/th.expected" (outputGeneric TH)
+tests :: TestTree
+tests = testGroup "messages"
+  [ aesonGoldenTest "simple" "tests/prop/golden/simple.expected" output
+  , aesonGoldenTest "generic" "tests/prop/golden/generic.expected" (outputGeneric G)
+  , aesonGoldenTest "generic" "tests/prop/golden/th.expected" (outputGeneric TH)
   ]
 
 output :: Output
