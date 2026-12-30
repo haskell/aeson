@@ -1,3 +1,4 @@
+{-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DefaultSignatures #-}
 {-# LANGUAGE DerivingVia #-}
@@ -32,6 +33,8 @@ module Data.Aeson.Types.ToJSON
     , omitField2
     -- * Generic JSON classes
     , GToJSON'(..)
+    , GToJSON
+    , GToEncoding
     , ToArgs(..)
     , genericToJSON
     , genericToEncoding
@@ -166,6 +169,9 @@ class GToJSON' enc arity f where
     -- and 'liftToEncoding' (if the @arity@ is 'One').
     gToJSON :: Options -> ToArgs enc arity a -> f a -> enc
 
+type GToJSON = GToJSON' Value
+type GToEncoding = GToJSON' Encoding
+
 -- | A 'ToArgs' value either stores nothing (for 'ToJSON') or it stores the three
 -- function arguments that encode occurrences of the type parameter (for
 -- 'ToJSON1').
@@ -176,14 +182,14 @@ data ToArgs res arity a where
 -- | A configurable generic JSON creator. This function applied to
 -- 'defaultOptions' is used as the default for 'toJSON' when the type
 -- is an instance of 'Generic'.
-genericToJSON :: (Generic a, GToJSON' Value Zero (Rep a))
+genericToJSON :: (Generic a, GToJSON Zero (Rep a))
               => Options -> a -> Value
 genericToJSON opts = gToJSON opts NoToArgs . from
 
 -- | A configurable generic JSON creator. This function applied to
 -- 'defaultOptions' is used as the default for 'liftToJSON' when the type
 -- is an instance of 'Generic1'.
-genericLiftToJSON :: (Generic1 f, GToJSON' Value One (Rep1 f))
+genericLiftToJSON :: (Generic1 f, GToJSON One (Rep1 f))
                   => Options -> (a -> Bool) -> (a -> Value) -> ([a] -> Value)
                   -> f a -> Value
 genericLiftToJSON opts o tj tjl = gToJSON opts (To1Args o tj tjl) . from1
@@ -191,14 +197,14 @@ genericLiftToJSON opts o tj tjl = gToJSON opts (To1Args o tj tjl) . from1
 -- | A configurable generic JSON encoder. This function applied to
 -- 'defaultOptions' is used as the default for 'toEncoding' when the type
 -- is an instance of 'Generic'.
-genericToEncoding :: (Generic a, GToJSON' Encoding Zero (Rep a))
+genericToEncoding :: (Generic a, GToEncoding Zero (Rep a))
                   => Options -> a -> Encoding
 genericToEncoding opts = gToJSON opts NoToArgs . from
 
 -- | A configurable generic JSON encoder. This function applied to
 -- 'defaultOptions' is used as the default for 'liftToEncoding' when the type
 -- is an instance of 'Generic1'.
-genericLiftToEncoding :: (Generic1 f, GToJSON' Encoding One (Rep1 f))
+genericLiftToEncoding :: (Generic1 f, GToEncoding One (Rep1 f))
                       => Options -> (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding)
                       -> f a -> Encoding
 genericLiftToEncoding opts o te tel = gToJSON opts (To1Args o te tel) . from1
@@ -293,7 +299,7 @@ class ToJSON a where
     -- | Convert a Haskell value to a JSON-friendly intermediate type.
     toJSON     :: a -> Value
 
-    default toJSON :: (Generic a, GToJSON' Value Zero (Rep a)) => a -> Value
+    default toJSON :: (Generic a, GToJSON Zero (Rep a)) => a -> Value
     toJSON = genericToJSON defaultOptions
 
     -- | Encode a Haskell value as JSON.
@@ -331,7 +337,7 @@ class ToJSON a where
     omitField = const False
 
 -- | @since 2.1.0.0
-instance (Generic a, GToJSON' Value Zero (Rep a), GToJSON' Encoding Zero (Rep a)) => ToJSON (Generically a) where
+instance (Generic a, GToJSON Zero (Rep a), GToEncoding Zero (Rep a)) => ToJSON (Generically a) where
     toJSON     = coerce (genericToJSON     defaultOptions :: a -> Value)
     toEncoding = coerce (genericToEncoding defaultOptions :: a -> Encoding)
 
@@ -649,7 +655,7 @@ instance GetConName f => GToJSONKey f
 class ToJSON1 f where
     liftToJSON :: (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> f a -> Value
 
-    default liftToJSON :: (Generic1 f, GToJSON' Value One (Rep1 f))
+    default liftToJSON :: (Generic1 f, GToJSON One (Rep1 f))
                        => (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> f a -> Value
     liftToJSON = genericLiftToJSON defaultOptions
 
@@ -658,7 +664,7 @@ class ToJSON1 f where
 
     liftToEncoding :: (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> f a -> Encoding
 
-    default liftToEncoding :: (Generic1 f, GToJSON' Encoding One (Rep1 f))
+    default liftToEncoding :: (Generic1 f, GToEncoding One (Rep1 f))
                            => (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding)
                            -> f a -> Encoding
     liftToEncoding = genericLiftToEncoding defaultOptions
@@ -671,7 +677,7 @@ class ToJSON1 f where
     liftOmitField _ _ = False
 
 -- | @since 2.1.0.0
-instance (Generic1 f, GToJSON' Value One (Rep1 f), GToJSON' Encoding One (Rep1 f)) => ToJSON1 (Generically1 f) where
+instance (Generic1 f, GToJSON One (Rep1 f), GToEncoding One (Rep1 f)) => ToJSON1 (Generically1 f) where
     liftToJSON :: forall a. (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> Generically1 f a -> Value
     liftToJSON = coerce (genericLiftToJSON defaultOptions :: (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> f a -> Value)
 
