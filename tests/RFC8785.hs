@@ -35,6 +35,7 @@ rfc8785Tests = testGroup "RFC8785"
 
     , castFloatTests
     , doubleToScientificTests
+    , escapeTest
     ]
 
 -------------------------------------------------------------------------------
@@ -142,3 +143,7 @@ numberCases = testGroup "numbers"
     | (w64, lbs) <- numbers
     , let d = castWord64ToDouble w64 :: Double
     ]
+
+escapeTest :: TestTree
+escapeTest = testCase "escape" $ do
+    encodeCanonical ("\b\f" :: Text) @?= "\"\\b\\f\""
