@@ -25,13 +25,16 @@ module Data.Aeson.Types.FromJSON
     (
     -- * Core JSON classes
       FromJSON(..)
+    , defaultParseJSONList
     -- * Liftings to unary and binary type constructors
     , FromJSON1(..)
     , parseJSON1
     , omittedField1
+    , defaultLiftParseJSONList
     , FromJSON2(..)
     , parseJSON2
     , omittedField2
+    , defaultLiftParseJSONList2
     -- * Generic JSON classes
     , GFromJSON(..)
     , FromArgs(..)
@@ -270,6 +273,7 @@ data FromArgs arity a where
 genericParseJSON :: (Generic a, GFromJSON Zero (Rep a))
                  => Options -> Value -> Parser a
 genericParseJSON opts = fmap to . gParseJSON opts NoFromArgs
+{-# INLINE genericParseJSON #-}
 
 -- | A configurable generic JSON decoder. This function applied to
 -- 'defaultOptions' is used as the default for 'liftParseJSON' when the
@@ -277,7 +281,8 @@ genericParseJSON opts = fmap to . gParseJSON opts NoFromArgs
 genericLiftParseJSON :: (Generic1 f, GFromJSON One (Rep1 f))
                      => Options -> Maybe a -> (Value -> Parser a) -> (Value -> Parser [a])
                      -> Value -> Parser (f a)
-genericLiftParseJSON opts o pj pjl = fmap to1 . gParseJSON opts (From1Args o pj pjl)
+genericLiftParseJSON opts = \o pj pjl -> fmap to1 . gParseJSON opts (From1Args o pj pjl)
+{-# INLINE genericLiftParseJSON #-}
 
 -------------------------------------------------------------------------------
 -- Class
@@ -408,8 +413,20 @@ class FromJSON a where
 -- | @since 2.1.0.0
 instance (Generic a, GFromJSON Zero (Rep a)) => FromJSON (Generically a) where
     parseJSON = coerce (genericParseJSON defaultOptions :: Value -> Parser a)
+    parseJSONList = defaultParseJSONList
+    {-# INLINE parseJSON #-}
+    {-# INLINE parseJSONList #-}
 
 -- | Default definition of 'parseJSONList'
+--
+-- This is intended for user-defined variants of 'Generically' with custom options.
+--
+-- == Inline methods of @Generically@ instances
+--
+-- Methods of these instances must be inlined to avoid compile-time blow up.
+-- If a method is not inlined, GHC ends up compiling a 'genericParseJSON'
+-- that is not specialized to 'defaultOptions' (or your custom options),
+-- and therefore contains all of the branches for the different possible options.
 --
 -- == __Shared loops of default list methods__
 --
@@ -655,6 +672,9 @@ class FromJSON1 f where
 instance (Generic1 f, GFromJSON One (Rep1 f)) => FromJSON1 (Generically1 f) where
     liftParseJSON :: forall a. Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser (Generically1 f a)
     liftParseJSON = coerce (genericLiftParseJSON defaultOptions :: Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser (f a))
+    liftParseJSONList = defaultLiftParseJSONList
+    {-# INLINE liftParseJSON #-}
+    {-# INLINE liftParseJSONList #-}
 
 {- Note [Inline functions]
 

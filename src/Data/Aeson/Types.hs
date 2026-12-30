@@ -99,11 +99,20 @@ module Data.Aeson.Types
 
     -- *** Generic implementations
     , genericToJSON
-    , genericLiftToJSON
     , genericToEncoding
+    , defaultToJSONList
+    , defaultToEncodingList
+    , genericLiftToJSON
     , genericLiftToEncoding
+    , defaultLiftToJSONList
+    , defaultLiftToEncodingList
+    , defaultLiftToJSONList2
+    , defaultLiftToEncodingList2
     , genericParseJSON
+    , defaultParseJSONList
     , genericLiftParseJSON
+    , defaultLiftParseJSONList
+    , defaultLiftParseJSONList2
 
     -- * Inspecting @'Value's@
     , withObject

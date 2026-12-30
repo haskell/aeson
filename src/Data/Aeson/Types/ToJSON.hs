@@ -40,6 +40,12 @@ module Data.Aeson.Types.ToJSON
     , genericToEncoding
     , genericLiftToJSON
     , genericLiftToEncoding
+    , defaultToJSONList
+    , defaultToEncodingList
+    , defaultLiftToJSONList
+    , defaultLiftToEncodingList
+    , defaultLiftToJSONList2
+    , defaultLiftToEncodingList2
     -- * Classes and types for map keys
     , ToJSONKey(..)
     , ToJSONKeyFunction(..)
@@ -185,6 +191,7 @@ data ToArgs res arity a where
 genericToJSON :: (Generic a, GToJSON Zero (Rep a))
               => Options -> a -> Value
 genericToJSON opts = gToJSON opts NoToArgs . from
+{-# INLINE genericToJSON #-}
 
 -- | A configurable generic JSON creator. This function applied to
 -- 'defaultOptions' is used as the default for 'liftToJSON' when the type
@@ -192,7 +199,8 @@ genericToJSON opts = gToJSON opts NoToArgs . from
 genericLiftToJSON :: (Generic1 f, GToJSON One (Rep1 f))
                   => Options -> (a -> Bool) -> (a -> Value) -> ([a] -> Value)
                   -> f a -> Value
-genericLiftToJSON opts o tj tjl = gToJSON opts (To1Args o tj tjl) . from1
+genericLiftToJSON opts = \o tj tjl -> gToJSON opts (To1Args o tj tjl) . from1
+{-# INLINE genericLiftToJSON #-}
 
 -- | A configurable generic JSON encoder. This function applied to
 -- 'defaultOptions' is used as the default for 'toEncoding' when the type
@@ -200,6 +208,7 @@ genericLiftToJSON opts o tj tjl = gToJSON opts (To1Args o tj tjl) . from1
 genericToEncoding :: (Generic a, GToEncoding Zero (Rep a))
                   => Options -> a -> Encoding
 genericToEncoding opts = gToJSON opts NoToArgs . from
+{-# INLINE genericToEncoding #-}
 
 -- | A configurable generic JSON encoder. This function applied to
 -- 'defaultOptions' is used as the default for 'liftToEncoding' when the type
@@ -207,7 +216,8 @@ genericToEncoding opts = gToJSON opts NoToArgs . from
 genericLiftToEncoding :: (Generic1 f, GToEncoding One (Rep1 f))
                       => Options -> (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding)
                       -> f a -> Encoding
-genericLiftToEncoding opts o te tel = gToJSON opts (To1Args o te tel) . from1
+genericLiftToEncoding opts = \o te tel -> gToJSON opts (To1Args o te tel) . from1
+{-# INLINE genericLiftToEncoding #-}
 
 -------------------------------------------------------------------------------
 -- Class
@@ -340,8 +350,17 @@ class ToJSON a where
 instance (Generic a, GToJSON Zero (Rep a), GToEncoding Zero (Rep a)) => ToJSON (Generically a) where
     toJSON     = coerce (genericToJSON     defaultOptions :: a -> Value)
     toEncoding = coerce (genericToEncoding defaultOptions :: a -> Encoding)
+    toJSONList = defaultToJSONList
+    toEncodingList = defaultToEncodingList
+    {-# INLINE toJSON #-}
+    {-# INLINE toEncoding #-}
+    {-# INLINE toJSONList #-}
+    {-# INLINE toEncodingList #-}
 
 -- | Default definition of 'toJSONList'
+--
+-- This is intended for user-defined variants of 'Generically' with custom options.
+-- See also 'Data.Aeson.defaultParseJSONList' for notes on 'Generically' and inlining.
 --
 -- @since 2.3.4.0
 defaultToJSONList :: ToJSON a => [a] -> Value
@@ -356,6 +375,9 @@ toJSONListWith = listValue
 {-# NOINLINE toJSONListWith #-}
 
 -- | Default definition of 'toEncodingList'
+--
+-- This is intended for user-defined variants of 'Generically' with custom options.
+-- See also 'Data.Aeson.defaultParseJSONList' for notes on 'Generically' and inlining.
 --
 -- @since 2.3.4.0
 defaultToEncodingList :: ToJSON a => [a] -> Encoding
@@ -708,11 +730,21 @@ class ToJSON1 f where
 instance (Generic1 f, GToJSON One (Rep1 f), GToEncoding One (Rep1 f)) => ToJSON1 (Generically1 f) where
     liftToJSON :: forall a. (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> Generically1 f a -> Value
     liftToJSON = coerce (genericLiftToJSON defaultOptions :: (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> f a -> Value)
+    {-# INLINE liftToJSON #-}
 
     liftToEncoding :: forall a. (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> Generically1 f a -> Encoding
     liftToEncoding = coerce (genericLiftToEncoding defaultOptions :: (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> f a -> Encoding)
+    {-# INLINE liftToEncoding #-}
+
+    liftToJSONList = defaultLiftToJSONList
+    liftToEncodingList = defaultLiftToEncodingList
+    {-# INLINE liftToJSONList #-}
+    {-# INLINE liftToEncodingList #-}
 
 -- | Default definition of 'liftToJSONList'
+--
+-- This is intended for user-defined variants of 'Generically1' with custom options.
+-- See also 'Data.Aeson.defaultParseJSONList' for notes on 'Generically1' and inlining.
 --
 -- @since 2.3.4.0
 defaultLiftToJSONList :: ToJSON1 f => (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> [f a] -> Value
@@ -720,6 +752,9 @@ defaultLiftToJSONList = \o f g -> toJSONListWith (liftToJSON o f g)
 {-# INLINE defaultLiftToJSONList #-}
 
 -- | Default definition of 'liftToEncodingList'
+--
+-- This is intended for user-defined variants of 'Generically1' with custom options.
+-- See also 'Data.Aeson.defaultParseJSONList' for notes on 'Generically1' and inlining.
 --
 -- @since 2.3.4.0
 defaultLiftToEncodingList :: ToJSON1 f => (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> [f a] -> Encoding
