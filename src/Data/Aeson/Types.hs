@@ -96,6 +96,8 @@ module Data.Aeson.Types
     , ToArgs
     , Zero
     , One
+
+    -- *** Generic implementations
     , genericToJSON
     , genericLiftToJSON
     , genericToEncoding
@@ -175,7 +177,9 @@ module Data.Aeson.Types
     ) where
 
 import Data.Aeson.Encoding (Encoding, unsafeToEncoding, fromEncoding, Series, pairs)
-import Data.Aeson.Types.Class
+import Data.Aeson.Types.Generic (One, Zero)
+import Data.Aeson.Types.FromJSON
+import Data.Aeson.Types.ToJSON
 import Data.Aeson.Types.Internal
 import Data.Foldable (toList)
 
