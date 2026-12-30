@@ -105,6 +105,8 @@ key :: Key -> Builder
 key = text . Key.toText
 
 -- | Encode a JSON string.
+--
+-- Respects <RFC8785 Section 3.2.2.2 https://www.rfc-editor.org/info/rfc8785/#section-3.2.2.2>
 text :: T.Text -> Builder
 text t = B.char8 '"' <> unquoted t <> B.char8 '"'
 
@@ -126,7 +128,9 @@ escapeAscii =
     BP.condB (== c2w '\\'  ) (ascii2 ('\\','\\')) $
     BP.condB (== c2w '\"'  ) (ascii2 ('\\','"' )) $
     BP.condB (>= c2w '\x20') (BP.liftFixedToBounded BP.word8) $
+    BP.condB (== c2w '\b'  ) (ascii2 ('\\','b' )) $
     BP.condB (== c2w '\n'  ) (ascii2 ('\\','n' )) $
+    BP.condB (== c2w '\f'  ) (ascii2 ('\\','f' )) $
     BP.condB (== c2w '\r'  ) (ascii2 ('\\','r' )) $
     BP.condB (== c2w '\t'  ) (ascii2 ('\\','t' )) $
     BP.liftFixedToBounded hexEscape -- fallback for chars < 0x20
