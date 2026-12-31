@@ -5,6 +5,9 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE UndecidableInstances #-}
 {-# LANGUAGE TemplateHaskellQuotes #-}
+#if __GLASGOW_HASKELL__ < 900
+{-# LANGUAGE TemplateHaskell #-}
+#endif
 
 {-|
 Module:      Data.Aeson.TH
@@ -118,7 +121,8 @@ import Data.Char (ord)
 import Data.Aeson (Object, (.:), FromJSON(..), FromJSON1(..), FromJSON2(..), ToJSON(..), ToJSON1(..), ToJSON2(..))
 import Data.Aeson.Types (Options(..), Parser, SumEncoding(..), Value(..), defaultOptions, defaultTaggedObject)
 import Data.Aeson.Types.Internal ((<?>), JSONPathElement(Key))
-import Data.Aeson.Types.ToJSON (fromPairs, pair)
+import Data.Aeson.Types.FromJSON (listParser)
+import Data.Aeson.Types.ToJSON (fromPairs, pair, listValue, listEncoding)
 import Data.Aeson.Key (Key)
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KM
@@ -1225,7 +1229,7 @@ deriveJSONClass consFuns jc opts name = do
         <- buildTypeInstance parentName jc ctxt instTys variant
       (:[]) <$> instanceD (return instanceCxt)
                           (return instanceType)
-                          (methodDecs parentName instTys cons)
+                          (methodDecs parentName instTys cons ++ listMethodDecs jc info)
   where
     methodDecs :: Name -> [Type] -> [ConstructorInfo] -> [Q Dec]
     methodDecs parentName instTys cons = flip map consFuns $ \(jf, jfMaker) ->
@@ -1234,6 +1238,34 @@ deriveJSONClass consFuns jc opts name = do
                     (normalB $ jfMaker jc parentName opts instTys cons)
                     []
            ]
+
+listMethodDecs :: JSONClass -> DatatypeInfo -> [Q Dec]
+listMethodDecs _ info | not isTrivial = []
+  where
+    isTrivial = case datatypeVariant info of
+      Newtype -> True
+      NewtypeInstance -> True
+      _ -> isEnum
+    isEnum = all isNullary (datatypeCons info)
+listMethodDecs jc _ = [listMethodDec (direction jc) (arity jc)]
+
+listMethodDec :: Direction -> Arity -> Q Dec
+listMethodDec d a = funD (jsonFunListName fn a) [clause [] body []]
+  where
+    fn = case d of
+      To -> ToEncoding -- No need to redefine toJSONList
+      From -> ParseJSON
+    fv = varE (jsonFunValName fn a)
+    lf = varE (listFun fn)
+    body = normalB $ case a of
+      Arity0 -> [| $lf $fv |]
+      Arity1 -> [| \o f g -> $lf ($fv o f g) |]
+      Arity2 -> [| \oa fa ga ob fb gb -> $lf ($fv oa fa ga ob fb gb) |]
+
+listFun :: JSONFun -> Name
+listFun ToJSON = 'listValue
+listFun ToEncoding = 'listEncoding
+listFun ParseJSON = 'listParser
 
 mkFunCommon :: (JSONClass -> Name -> Options -> [Type] -> [ConstructorInfo] -> Q Exp)
             -- ^ The function which derives the expression.
