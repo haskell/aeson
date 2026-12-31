@@ -164,6 +164,7 @@ test-suite unit
     Regression.Issue967
     Regression.Issue1138
     Regression.Issue1198
+    Regression.Issue1213
     RFC8785
     SerializationFormatSpec
     Types

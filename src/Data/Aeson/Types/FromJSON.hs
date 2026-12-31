@@ -117,8 +117,8 @@ import Data.Time.Calendar.Compat (CalendarDiffDays (..), DayOfWeek (..))
 import Data.Time.Calendar.Month.Compat (Month)
 import Data.Time.Calendar.Quarter.Compat (Quarter, QuarterOfYear (..))
 import Data.Time.LocalTime.Compat (CalendarDiffTime (..))
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Time.Clock.System.Compat (SystemTime (..))
-import Data.Time.Format.Compat (parseTimeM, defaultTimeLocale)
 import Data.Traversable as Tr (sequence)
 import Data.Tuple.Solo (Solo (..))
 import Data.Type.Coercion (Coercion (..))
@@ -147,6 +147,7 @@ import qualified Data.Set as Set
 import qualified Data.Strict as S
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as T
+import qualified Data.Text.Read as TextRead
 import qualified Data.Text.Lazy as LT
 import qualified Data.Text.Short as ST
 import qualified Data.Tree as Tree
@@ -2185,11 +2186,12 @@ instance FromJSON Value where
 
 instance FromJSON DotNetTime where
     parseJSON = withText "DotNetTime" $ \t ->
-        let (s,m) = T.splitAt (T.length t - 5) t
-            t'    = T.concat [s,".",m]
-        in case parseTimeM True defaultTimeLocale "/Date(%s%Q)/" (unpack t') of
-             Just d -> pure (DotNetTime d)
-             _      -> fail "could not parse .NET time"
+        case T.stripPrefix "/Date(" t >>= T.stripSuffix ")/" of
+            Just body -> case TextRead.signed TextRead.decimal body of
+                Right (ms, rest) | T.null rest ->
+                    pure (DotNetTime (posixSecondsToUTCTime (fromRational (ms % 1000))))
+                _ -> fail "could not parse .NET time"
+            Nothing -> fail "could not parse .NET time"
 
 -------------------------------------------------------------------------------
 -- primitive
