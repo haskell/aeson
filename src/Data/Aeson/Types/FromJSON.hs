@@ -96,6 +96,7 @@ import Data.Aeson.Types.Generic
 import Data.Aeson.Types.Internal
 import Data.Bits (unsafeShiftR)
 import Data.Char (isAlphaNum, isDigit)
+import Data.Integer.Conversion (textToInteger)
 import Data.Complex (Complex(..))
 import Data.Fixed (Fixed, HasResolution (resolution), Nano)
 import Data.Functor.Compose (Compose(..))
@@ -147,7 +148,6 @@ import qualified Data.Set as Set
 import qualified Data.Strict as S
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as T
-import qualified Data.Text.Read as TextRead
 import qualified Data.Text.Lazy as LT
 import qualified Data.Text.Short as ST
 import qualified Data.Tree as Tree
@@ -2187,11 +2187,23 @@ instance FromJSON Value where
 instance FromJSON DotNetTime where
     parseJSON = withText "DotNetTime" $ \t ->
         case T.stripPrefix "/Date(" t >>= T.stripSuffix ")/" of
-            Just body -> case TextRead.signed TextRead.decimal body of
-                Right (ms, rest) | T.null rest ->
-                    pure (DotNetTime (posixSecondsToUTCTime (fromRational (ms % 1000))))
-                _ -> fail "could not parse .NET time"
-            Nothing -> fail "could not parse .NET time"
+            Just body | Just ms <- parseDotNetMillis body ->
+                pure (DotNetTime (posixSecondsToUTCTime (fromRational (ms % 1000))))
+            _ -> fail "could not parse .NET time"
+
+parseDotNetMillis :: T.Text -> Maybe Integer
+parseDotNetMillis body =
+    case T.uncons body of
+      Just ('-', digits) -> parseDigits negate digits
+      Just ('+', digits) -> parseDigits id digits
+      _                  -> parseDigits id body
+  where
+    parseDigits f digits
+      | not (T.null digits) && T.all isAsciiDigit digits =
+          Just (f (textToInteger digits))
+      | otherwise = Nothing
+
+    isAsciiDigit c = '0' <= c && c <= '9'
 
 -------------------------------------------------------------------------------
 -- primitive
