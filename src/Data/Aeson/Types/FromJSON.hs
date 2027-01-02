@@ -25,13 +25,16 @@ module Data.Aeson.Types.FromJSON
     (
     -- * Core JSON classes
       FromJSON(..)
+    , defaultParseJSONList
     -- * Liftings to unary and binary type constructors
     , FromJSON1(..)
     , parseJSON1
     , omittedField1
+    , defaultLiftParseJSONList
     , FromJSON2(..)
     , parseJSON2
     , omittedField2
+    , defaultLiftParseJSONList2
     -- * Generic JSON classes
     , GFromJSON(..)
     , FromArgs(..)
@@ -270,6 +273,7 @@ data FromArgs arity a where
 genericParseJSON :: (Generic a, GFromJSON Zero (Rep a))
                  => Options -> Value -> Parser a
 genericParseJSON opts = fmap to . gParseJSON opts NoFromArgs
+{-# INLINE genericParseJSON #-}
 
 -- | A configurable generic JSON decoder. This function applied to
 -- 'defaultOptions' is used as the default for 'liftParseJSON' when the
@@ -277,7 +281,8 @@ genericParseJSON opts = fmap to . gParseJSON opts NoFromArgs
 genericLiftParseJSON :: (Generic1 f, GFromJSON One (Rep1 f))
                      => Options -> Maybe a -> (Value -> Parser a) -> (Value -> Parser [a])
                      -> Value -> Parser (f a)
-genericLiftParseJSON opts o pj pjl = fmap to1 . gParseJSON opts (From1Args o pj pjl)
+genericLiftParseJSON opts = \o pj pjl -> fmap to1 . gParseJSON opts (From1Args o pj pjl)
+{-# INLINE genericLiftParseJSON #-}
 
 -------------------------------------------------------------------------------
 -- Class
@@ -395,7 +400,7 @@ class FromJSON a where
     parseJSON = genericParseJSON defaultOptions
 
     parseJSONList :: Value -> Parser [a]
-    parseJSONList = listParser parseJSON
+    parseJSONList = defaultParseJSONList
 
     -- | Default value for optional fields.
     -- Used by @('.:?=')@ operator, and Generics and TH deriving
@@ -408,6 +413,44 @@ class FromJSON a where
 -- | @since 2.1.0.0
 instance (Generic a, GFromJSON Zero (Rep a)) => FromJSON (Generically a) where
     parseJSON = coerce (genericParseJSON defaultOptions :: Value -> Parser a)
+    parseJSONList = defaultParseJSONList
+    {-# INLINE parseJSON #-}
+    {-# INLINE parseJSONList #-}
+
+-- | Default definition of 'parseJSONList'
+--
+-- This is intended for user-defined variants of 'Generically' with custom options.
+--
+-- == Inline methods of @Generically@ instances
+--
+-- Methods of these instances must be inlined to avoid compile-time blow up.
+-- If a method is not inlined, GHC ends up compiling a 'genericParseJSON'
+-- that is not specialized to 'defaultOptions' (or your custom options),
+-- and therefore contains all of the branches for the different possible options.
+--
+-- == __Shared loops of default list methods__
+--
+-- The list methods of 'FromJSON', 'ToJSON', etc. ('parseJSONList'...)
+-- have a default implementation using a @NOINLINE@ loop combinator
+-- ('parseListWith'...) so they don't try to optimize a copy of it for every instance.
+--
+-- This incurs an unknown call per element, which is insignificant in the
+-- common case of deriving for a record type. You should also
+-- avoid using lists altogether if serialization performance matters.
+--
+-- Still, for basic types like 'Int', the difference is more noticeable.
+-- To prevent a regression, redefine the methods explicitly
+-- using the corresponding inlineable implementations ('listParser'...).
+--
+-- @since 2.3.4.0
+defaultParseJSONList :: FromJSON a => Value -> Parser [a]
+defaultParseJSONList = parseListWith parseJSON
+{-# INLINE defaultParseJSONList #-}
+
+-- | The loop of 'defaultParseJSONList'.
+parseListWith :: (Value -> Parser a) -> Value -> Parser [a]
+parseListWith = listParser
+{-# NOINLINE parseListWith #-}
 
 -------------------------------------------------------------------------------
 --  Classes and types for map keys
@@ -620,7 +663,7 @@ class FromJSON1 f where
     liftParseJSON = genericLiftParseJSON defaultOptions
 
     liftParseJSONList :: Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser [f a]
-    liftParseJSONList o f g v = listParser (liftParseJSON o f g) v
+    liftParseJSONList = defaultLiftParseJSONList
 
     liftOmittedField :: Maybe a -> Maybe (f a)
     liftOmittedField _ = Nothing
@@ -629,6 +672,23 @@ class FromJSON1 f where
 instance (Generic1 f, GFromJSON One (Rep1 f)) => FromJSON1 (Generically1 f) where
     liftParseJSON :: forall a. Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser (Generically1 f a)
     liftParseJSON = coerce (genericLiftParseJSON defaultOptions :: Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser (f a))
+    liftParseJSONList = defaultLiftParseJSONList
+    {-# INLINE liftParseJSON #-}
+    {-# INLINE liftParseJSONList #-}
+
+{- Note [Inline functions]
+
+Functions like 'defaultLiftParseJSONList' are defined as lambdas to help inlining:
+functions are only inlined if they are applied to all of their parameters
+bound on the left of @=@.
+-}
+
+-- | Default definition of 'liftParseJSONList'
+--
+-- @since 2.3.4.0
+defaultLiftParseJSONList :: FromJSON1 f => Maybe a -> (Value -> Parser a) -> (Value -> Parser [a]) -> Value -> Parser [f a]
+defaultLiftParseJSONList = \o f g -> parseListWith (liftParseJSON o f g)
+{-# INLINE defaultLiftParseJSONList #-}
 
 -- | Lift the standard 'parseJSON' function through the type constructor.
 parseJSON1 :: (FromJSON1 f, FromJSON a) => Value -> Parser (f a)
@@ -663,7 +723,7 @@ class FromJSON2 f where
         -> (Value -> Parser b)
         -> (Value -> Parser [b])
         -> Value -> Parser [f a b]
-    liftParseJSONList2 oa fa ga ob fb gb = listParser (liftParseJSON2 oa fa ga ob fb gb)
+    liftParseJSONList2 = defaultLiftParseJSONList2
 
     liftOmittedField2 :: Maybe a -> Maybe b -> Maybe (f a b)
     liftOmittedField2 _ _ = Nothing
@@ -676,6 +736,22 @@ parseJSON2 = liftParseJSON2 omittedField parseJSON parseJSONList omittedField pa
 -- | @since 2.2.0.0
 omittedField2 :: (FromJSON2 f, FromJSON a, FromJSON b) => Maybe (f a b)
 omittedField2 = liftOmittedField2 omittedField omittedField
+
+-- | Default definition of 'liftParseJSONList2'
+--
+-- @since 2.3.4.0
+defaultLiftParseJSONList2
+    :: FromJSON2 f
+    => Maybe a
+    -> (Value -> Parser a)
+    -> (Value -> Parser [a])
+    -> Maybe b
+    -> (Value -> Parser b)
+    -> (Value -> Parser [b])
+    -> Value -> Parser [f a b]
+defaultLiftParseJSONList2 = \oa fa ga ob fb gb ->
+  parseListWith (liftParseJSON2 oa fa ga ob fb gb)
+{-# INLINE defaultLiftParseJSONList2 #-}
 
 -------------------------------------------------------------------------------
 -- List functions
@@ -696,6 +772,7 @@ instance FromJSON1 [] where
 
 instance (FromJSON a) => FromJSON [a] where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- Functions
@@ -1610,6 +1687,7 @@ instance FromJSON a => FromJSON1 (Const a) where
 instance FromJSON a => FromJSON (Const a b) where
     parseJSON = coerce (parseJSON @a)
     omittedField = coerce (omittedField @a)
+    parseJSONList = listParser parseJSON
 
 instance (FromJSON a, FromJSONKey a) => FromJSONKey (Const a b) where
     fromJSONKey = coerce (fromJSONKey @a)
@@ -1624,6 +1702,7 @@ instance FromJSON1 Maybe where
 instance (FromJSON a) => FromJSON (Maybe a) where
     parseJSON = parseJSON1
     omittedField = omittedField1
+    parseJSONList = listParser parseJSON
 
 instance FromJSON2 Either where
     liftParseJSON2 _ pA _ _ pB _ (Object (KM.toList -> [(key, value)]))
@@ -1644,9 +1723,11 @@ instance (FromJSON a) => FromJSON1 (Either a) where
 
 instance (FromJSON a, FromJSON b) => FromJSON (Either a b) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 instance FromJSON Void where
     parseJSON _ = fail "Cannot parse Void"
+    parseJSONList = listParser parseJSON
 
 -- | @since 2.1.2.0
 instance FromJSONKey Void where
@@ -1655,6 +1736,7 @@ instance FromJSONKey Void where
 instance FromJSON Bool where
     parseJSON (Bool b) = pure b
     parseJSON v = typeMismatch "Bool" v
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Bool where
     fromJSONKey = FromJSONKeyTextParser $ \t -> case t of
@@ -1670,10 +1752,12 @@ instance FromJSON Ordering where
       "GT" -> return GT
       _ -> fail $ "parsing Ordering failed, unexpected " ++ show s ++
                   " (expected \"LT\", \"EQ\", or \"GT\")"
+  parseJSONList = listParser parseJSON
 
 instance FromJSON () where
     parseJSON _ = pure ()
     omittedField = Just ()
+    parseJSONList = listParser parseJSON
 
 instance FromJSON Char where
     parseJSON = withText "Char" parseChar
@@ -1689,6 +1773,7 @@ parseChar t =
 
 instance FromJSON Double where
     parseJSON = parseRealFloat "Double"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Double where
     fromJSONKey = FromJSONKeyTextParser $ \t -> case t of
@@ -1699,6 +1784,7 @@ instance FromJSONKey Double where
 
 instance FromJSON Float where
     parseJSON = parseRealFloat "Float"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Float where
     fromJSONKey = FromJSONKeyTextParser $ \t -> case t of
@@ -1717,6 +1803,7 @@ instance (FromJSON a, Integral a) => FromJSON (Ratio a) where
             if denominator == 0
             then fail "Ratio denominator was 0"
             else pure $ numerator % denominator
+    parseJSONList = listParser parseJSON
 
 -- | A complex number @x+iy@ is encoded as an array @[x, y]@.
 --
@@ -1728,6 +1815,7 @@ instance FromJSON a => FromJSON (Complex a) where
            then (:+) <$> parseJSONElemAtIndex parseJSON 0 c
                      <*> parseJSONElemAtIndex parseJSON 1 c
            else fail $ "cannot unpack array of length " ++ show n ++ "into a Complex"
+    parseJSONList = listParser parseJSON
 
 -- | This instance includes a bounds check to prevent maliciously
 -- large inputs to fill up the memory of the target system. You can
@@ -1735,6 +1823,7 @@ instance FromJSON a => FromJSON (Complex a) where
 -- 'withScientific' if you want to allow larger inputs.
 instance HasResolution a => FromJSON (Fixed a) where
     parseJSON = prependContext "Fixed" . withBoundedScientific' (pure . realToFrac)
+    parseJSONList = listParser parseJSON
 
 -- |
 -- @since 2.3.1.0
@@ -1744,6 +1833,7 @@ instance HasResolution a => FromJSONKey (Fixed a) where
 
 instance FromJSON Int where
     parseJSON = parseBoundedIntegral "Int"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Int where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Int"
@@ -1754,6 +1844,7 @@ instance FromJSONKey Int where
 -- 'withScientific' if you want to allow larger inputs.
 instance FromJSON Integer where
     parseJSON = parseIntegral "Integer"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Integer where
     fromJSONKey = FromJSONKeyTextParser $ parseIntegralText "Integer"
@@ -1762,6 +1853,7 @@ instance FromJSON Natural where
     parseJSON value = do
         integer <- parseIntegral "Natural" value
         parseNatural integer
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Natural where
     fromJSONKey = FromJSONKeyTextParser $ \text -> do
@@ -1777,63 +1869,74 @@ parseNatural integer =
 
 instance FromJSON Int8 where
     parseJSON = parseBoundedIntegral "Int8"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Int8 where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Int8"
 
 instance FromJSON Int16 where
     parseJSON = parseBoundedIntegral "Int16"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Int16 where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Int16"
 
 instance FromJSON Int32 where
     parseJSON = parseBoundedIntegral "Int32"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Int32 where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Int32"
 
 instance FromJSON Int64 where
     parseJSON = parseBoundedIntegral "Int64"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Int64 where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Int64"
 
 instance FromJSON Word where
     parseJSON = parseBoundedIntegral "Word"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Word where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Word"
 
 instance FromJSON Word8 where
     parseJSON = parseBoundedIntegral "Word8"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Word8 where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Word8"
 
 instance FromJSON Word16 where
     parseJSON = parseBoundedIntegral "Word16"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Word16 where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Word16"
 
 instance FromJSON Word32 where
     parseJSON = parseBoundedIntegral "Word32"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Word32 where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Word32"
 
 instance FromJSON Word64 where
     parseJSON = parseBoundedIntegral "Word64"
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Word64 where
     fromJSONKey = FromJSONKeyTextParser $ parseBoundedIntegralText "Word64"
 
 instance FromJSON CTime where
     parseJSON = fmap CTime . parseJSON
+    parseJSONList = listParser parseJSON
 
 instance FromJSON Text where
     parseJSON = withText "Text" pure
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Text where
     fromJSONKey = fromJSONKeyCoerce
@@ -1841,6 +1944,7 @@ instance FromJSONKey Text where
 
 instance FromJSON LT.Text where
     parseJSON = withText "Lazy Text" $ pure . LT.fromStrict
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey LT.Text where
     fromJSONKey = FromJSONKeyText LT.fromStrict
@@ -1848,6 +1952,7 @@ instance FromJSONKey LT.Text where
 -- | @since 2.0.2.0
 instance FromJSON ST.ShortText where
     parseJSON = withText "ShortText" $ pure . ST.fromText
+    parseJSONList = listParser parseJSON
 
 -- | @since 2.0.2.0
 instance FromJSONKey ST.ShortText where
@@ -1856,6 +1961,7 @@ instance FromJSONKey ST.ShortText where
 
 instance FromJSON Version where
     parseJSON = withText "Version" parseVersionText
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Version where
     fromJSONKey = FromJSONKeyTextParser parseVersionText
@@ -1888,6 +1994,7 @@ instance FromJSON1 NonEmpty where
 
 instance (FromJSON a) => FromJSON (NonEmpty a) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- scientific
@@ -1895,6 +2002,7 @@ instance (FromJSON a) => FromJSON (NonEmpty a) where
 
 instance FromJSON Scientific where
     parseJSON = withScientific "Scientific" pure
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- DList
@@ -1907,6 +2015,7 @@ instance FromJSON1 DList.DList where
 
 instance (FromJSON a) => FromJSON (DList.DList a) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 -- | @since 1.5.3.0
 instance FromJSON1 DNE.DNonEmpty where
@@ -1919,6 +2028,7 @@ instance FromJSON1 DNE.DNonEmpty where
 -- | @since 1.5.3.0
 instance (FromJSON a) => FromJSON (DNE.DNonEmpty a) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- OneTuple
@@ -1983,6 +2093,7 @@ instance (FromJSON1 f, FromJSON1 g) => FromJSON1 (Product f g) where
 
 instance (FromJSON1 f, FromJSON1 g, FromJSON a) => FromJSON (Product f g a) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON1 f, FromJSON1 g) => FromJSON1 (Sum f g) where
@@ -2001,6 +2112,7 @@ instance (FromJSON1 f, FromJSON1 g) => FromJSON1 (Sum f g) where
 
 instance (FromJSON1 f, FromJSON1 g, FromJSON a) => FromJSON (Sum f g a) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- containers
@@ -2013,14 +2125,17 @@ instance FromJSON1 Seq.Seq where
 
 instance (FromJSON a) => FromJSON (Seq.Seq a) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 
 instance (Ord a, FromJSON a) => FromJSON (Set.Set a) where
     parseJSON = fmap Set.fromList . parseJSON
+    parseJSONList = listParser parseJSON
 
 
 instance FromJSON IntSet.IntSet where
     parseJSON = fmap IntSet.fromList . parseJSON
+    parseJSONList = listParser parseJSON
 
 
 instance FromJSON1 IntMap.IntMap where
@@ -2032,6 +2147,7 @@ instance FromJSON1 IntMap.IntMap where
 
 instance FromJSON a => FromJSON (IntMap.IntMap a) where
     parseJSON = fmap IntMap.fromList . parseJSON
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSONKey k, Ord k) => FromJSON1 (M.Map k) where
@@ -2064,6 +2180,7 @@ instance (FromJSONKey k, Ord k) => FromJSON1 (M.Map k) where
 
 instance (FromJSONKey k, Ord k, FromJSON v) => FromJSON (M.Map k v) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 
 instance FromJSON1 Tree.Tree where
@@ -2077,6 +2194,7 @@ instance FromJSON1 Tree.Tree where
 
 instance (FromJSON v) => FromJSON (Tree.Tree v) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- uuid
@@ -2085,6 +2203,7 @@ instance (FromJSON v) => FromJSON (Tree.Tree v) where
 instance FromJSON UUID.UUID where
     parseJSON = withText "UUID" $
         maybe (fail "invalid UUID") pure . UUID.fromText
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey UUID.UUID where
     fromJSONKey = FromJSONKeyTextParser $
@@ -2100,6 +2219,7 @@ instance FromJSON1 Vector where
 
 instance (FromJSON a) => FromJSON (Vector a) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 
 vectorParseJSON :: (FromJSON a, VG.Vector w a) => String -> Value -> Parser (w a)
@@ -2107,12 +2227,15 @@ vectorParseJSON s = withArray s $ fmap V.convert . V.mapM (uncurry $ parseIndexe
 
 instance (Storable a, FromJSON a) => FromJSON (VS.Vector a) where
     parseJSON = vectorParseJSON "Data.Vector.Storable.Vector"
+    parseJSONList = listParser parseJSON
 
 instance (VP.Prim a, FromJSON a) => FromJSON (VP.Vector a) where
     parseJSON = vectorParseJSON "Data.Vector.Primitive.Vector"
+    parseJSONList = listParser parseJSON
 
 instance (VG.Vector VU.Vector a, FromJSON a) => FromJSON (VU.Vector a) where
     parseJSON = vectorParseJSON "Data.Vector.Unboxed.Vector"
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- unordered-containers
@@ -2120,6 +2243,7 @@ instance (VG.Vector VU.Vector a, FromJSON a) => FromJSON (VU.Vector a) where
 
 instance (Eq a, Hashable a, FromJSON a) => FromJSON (HashSet.HashSet a) where
     parseJSON = fmap HashSet.fromList . parseJSON
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSONKey k, Eq k, Hashable k) => FromJSON1 (H.HashMap k) where
@@ -2152,6 +2276,7 @@ instance (FromJSONKey k, Eq k, Hashable k) => FromJSON1 (H.HashMap k) where
 
 instance (FromJSON v, FromJSONKey k, Eq k, Hashable k) => FromJSON (H.HashMap k v) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- aeson
@@ -2159,6 +2284,7 @@ instance (FromJSON v, FromJSONKey k, Eq k, Hashable k) => FromJSON (H.HashMap k 
 
 instance FromJSON Key where
     parseJSON = withText "Key" (pure . Key.fromText)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Key where
     fromJSONKey = case oldGHC Key.coercionToText of
@@ -2180,9 +2306,11 @@ instance FromJSON1 KM.KeyMap where
 -- | @since 2.0.1.0
 instance FromJSON v => FromJSON (KM.KeyMap v) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 instance FromJSON Value where
     parseJSON = pure
+    parseJSONList = listParser parseJSON
 
 instance FromJSON DotNetTime where
     parseJSON = withText "DotNetTime" $ \t ->
@@ -2190,6 +2318,7 @@ instance FromJSON DotNetTime where
             Just body | Just ms <- parseDotNetMillis body ->
                 pure (DotNetTime (posixSecondsToUTCTime (fromInteger ms / 1000)))
             _ -> fail "could not parse .NET time"
+    parseJSONList = listParser parseJSON
 
 parseDotNetMillis :: T.Text -> Maybe Integer
 parseDotNetMillis body =
@@ -2213,12 +2342,15 @@ instance FromJSON a => FromJSON (PM.Array a) where
   -- note: we could do better than this if vector exposed the data
   -- constructor in Data.Vector.
   parseJSON = fmap Exts.fromList . parseJSON
+  parseJSONList = listParser parseJSON
 
 instance FromJSON a => FromJSON (PM.SmallArray a) where
   parseJSON = fmap Exts.fromList . parseJSON
+  parseJSONList = listParser parseJSON
 
 instance (PM.Prim a,FromJSON a) => FromJSON (PM.PrimArray a) where
   parseJSON = fmap Exts.fromList . parseJSON
+  parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- time
@@ -2226,6 +2358,7 @@ instance (PM.Prim a,FromJSON a) => FromJSON (PM.PrimArray a) where
 
 instance FromJSON Day where
     parseJSON = withText "Day" (Time.run Time.parseDay)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Day where
     fromJSONKey = FromJSONKeyTextParser (Time.run Time.parseDay)
@@ -2233,6 +2366,7 @@ instance FromJSONKey Day where
 
 instance FromJSON TimeOfDay where
     parseJSON = withText "TimeOfDay" (Time.run Time.parseTimeOfDay)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey TimeOfDay where
     fromJSONKey = FromJSONKeyTextParser (Time.run Time.parseTimeOfDay)
@@ -2240,6 +2374,7 @@ instance FromJSONKey TimeOfDay where
 
 instance FromJSON LocalTime where
     parseJSON = withText "LocalTime" (Time.run Time.parseLocalTime)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey LocalTime where
     fromJSONKey = FromJSONKeyTextParser (Time.run Time.parseLocalTime)
@@ -2258,6 +2393,7 @@ instance FromJSONKey LocalTime where
 -- (also optional) are minutes.
 instance FromJSON ZonedTime where
     parseJSON = withText "ZonedTime" (Time.run Time.parseZonedTime)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey ZonedTime where
     fromJSONKey = FromJSONKeyTextParser (Time.run Time.parseZonedTime)
@@ -2265,6 +2401,7 @@ instance FromJSONKey ZonedTime where
 
 instance FromJSON UTCTime where
     parseJSON = withText "UTCTime" (Time.run Time.parseUTCTime)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey UTCTime where
     fromJSONKey = FromJSONKeyTextParser (Time.run Time.parseUTCTime)
@@ -2276,6 +2413,7 @@ instance FromJSONKey UTCTime where
 -- 'withScientific' if you want to allow larger inputs.
 instance FromJSON NominalDiffTime where
     parseJSON = withBoundedScientific "NominalDiffTime" $ pure . realToFrac
+    parseJSONList = listParser parseJSON
 
 
 -- | This instance includes a bounds check to prevent maliciously
@@ -2284,6 +2422,7 @@ instance FromJSON NominalDiffTime where
 -- 'withScientific' if you want to allow larger inputs.
 instance FromJSON DiffTime where
     parseJSON = withBoundedScientific "DiffTime" $ pure . realToFrac
+    parseJSONList = listParser parseJSON
 
 instance FromJSON SystemTime where
     parseJSON v = prependContext "SystemTime" $ do
@@ -2291,19 +2430,23 @@ instance FromJSON SystemTime where
         let n' = floor (n * fromInteger (resolution n) :: Nano)
         let (secs, nano) = n' `divMod` resolution n
         return (MkSystemTime (fromInteger secs) (fromInteger nano))
+    parseJSONList = listParser parseJSON
 
 instance FromJSON CalendarDiffTime where
     parseJSON = withObject "CalendarDiffTime" $ \obj -> CalendarDiffTime
         <$> obj .: "months"
         <*> obj .: "time"
+    parseJSONList = listParser parseJSON
 
 instance FromJSON CalendarDiffDays where
     parseJSON = withObject "CalendarDiffDays" $ \obj -> CalendarDiffDays
         <$> obj .: "months"
         <*> obj .: "days"
+    parseJSONList = listParser parseJSON
 
 instance FromJSON DayOfWeek where
     parseJSON = withText "DaysOfWeek" parseDayOfWeek
+    parseJSONList = listParser parseJSON
 
 parseDayOfWeek :: T.Text -> Parser DayOfWeek
 parseDayOfWeek t = case T.toLower t of
@@ -2321,18 +2464,21 @@ instance FromJSONKey DayOfWeek where
 
 instance FromJSON QuarterOfYear where
     parseJSON = withText "QuarterOfYear" (Time.run Time.parseQuarterOfYear)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey QuarterOfYear where
     fromJSONKey = FromJSONKeyTextParser (Time.run Time.parseQuarterOfYear)
 
 instance FromJSON Quarter where
     parseJSON = withText "Quarter" (Time.run Time.parseQuarter)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Quarter where
     fromJSONKey = FromJSONKeyTextParser (Time.run Time.parseQuarter)
 
 instance FromJSON Month where
     parseJSON = withText "Month" (Time.run Time.parseMonth)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey Month where
     fromJSONKey = FromJSONKeyTextParser (Time.run Time.parseMonth)
@@ -2403,14 +2549,17 @@ deriving via Maybe a instance FromJSON a => FromJSON (Semigroup.Option a)
 -- | @since 1.5.3.0
 instance FromJSON1 f => FromJSON (F.Fix f) where
     parseJSON = go where go = coerce (liftParseJSON @f Nothing go parseJSONList)
+    parseJSONList = listParser parseJSON
 
 -- | @since 1.5.3.0
 instance (FromJSON1 f, Functor f) => FromJSON (F.Mu f) where
     parseJSON = fmap (F.unfoldMu F.unFix) . parseJSON
+    parseJSONList = listParser parseJSON
 
 -- | @since 1.5.3.0
 instance (FromJSON1 f, Functor f) => FromJSON (F.Nu f) where
     parseJSON = fmap (F.unfoldNu F.unFix) . parseJSON
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- network-uri
@@ -2419,6 +2568,7 @@ instance (FromJSON1 f, Functor f) => FromJSON (F.Nu f) where
 -- | @since 2.2.0.0
 instance FromJSON URI.URI where
     parseJSON = withText "URI" parseURI
+    parseJSONList = listParser parseJSON
 
 -- | @since 2.2.0.0
 instance FromJSONKey URI.URI where
@@ -2436,6 +2586,7 @@ parseURI t = case URI.parseURI (T.unpack t) of
 -- | @since 1.5.3.0
 instance (FromJSON a, FromJSON b) => FromJSON (S.These a b) where
     parseJSON = fmap S.toStrict . parseJSON
+    parseJSONList = listParser parseJSON
 
 -- | @since 1.5.3.0
 instance FromJSON2 S.These where
@@ -2448,6 +2599,7 @@ instance FromJSON a => FromJSON1 (S.These a) where
 -- | @since 1.5.3.0
 instance (FromJSON a, FromJSON b) => FromJSON (S.Pair a b) where
     parseJSON = fmap S.toStrict . parseJSON
+    parseJSONList = listParser parseJSON
 
 -- | @since 1.5.3.0
 instance FromJSON2 S.Pair where
@@ -2460,6 +2612,7 @@ instance FromJSON a => FromJSON1 (S.Pair a) where
 -- | @since 1.5.3.0
 instance (FromJSON a, FromJSON b) => FromJSON (S.Either a b) where
     parseJSON = fmap S.toStrict . parseJSON
+    parseJSONList = listParser parseJSON
 
 -- | @since 1.5.3.0
 instance FromJSON2 S.Either where
@@ -2473,6 +2626,7 @@ instance FromJSON a => FromJSON1 (S.Either a) where
 instance FromJSON a => FromJSON (S.Maybe a) where
     parseJSON = fmap S.toStrict . parseJSON
     omittedField = fmap S.toStrict omittedField
+    parseJSONList = listParser parseJSON
 
 -- | @since 1.5.3.0
 instance FromJSON1 S.Maybe where
@@ -2490,6 +2644,7 @@ instance FromJSON1 Proxy where
 instance FromJSON (Proxy a) where
     parseJSON _ = pure Proxy
     omittedField = Just Proxy
+    parseJSONList = listParser parseJSON
 
 instance FromJSON2 Tagged where
     liftParseJSON2 _ _ _ _ p _ = coerce p
@@ -2502,6 +2657,7 @@ instance FromJSON1 (Tagged a) where
 instance FromJSON b => FromJSON (Tagged a b) where
     parseJSON = parseJSON1
     omittedField = coerce (omittedField @b)
+    parseJSONList = listParser parseJSON
 
 instance FromJSONKey b => FromJSONKey (Tagged a b) where
     fromJSONKey = coerceFromJSONKeyFunction (fromJSONKey :: FromJSONKeyFunction b)
@@ -2520,6 +2676,7 @@ instance (FromJSON a, FromJSON b) => FromJSON (These a b) where
         p [("This", a)] = This <$> parseJSON a
         p [("That", b)] = That <$> parseJSON b
         p _  = fail "Expected object with 'This' and 'That' keys only"
+    parseJSONList = listParser parseJSON
 
 -- | @since 1.5.1.0
 instance FromJSON a => FromJSON1 (These a) where
@@ -2554,6 +2711,7 @@ instance (FromJSON1 f, FromJSON1 g) => FromJSON1 (These1 f g) where
 -- | @since 1.5.1.0
 instance (FromJSON1 f, FromJSON1 g, FromJSON a) => FromJSON (These1 f g a) where
     parseJSON = parseJSON1
+    parseJSONList = listParser parseJSON
 
 -------------------------------------------------------------------------------
 -- Instances for converting from map keys
@@ -2588,6 +2746,7 @@ instance (FromJSON a) => FromJSON1 ((,) a) where
 
 instance (FromJSON a, FromJSON b) => FromJSON (a, b) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a) => FromJSON2 ((,,) a) where
@@ -2605,6 +2764,7 @@ instance (FromJSON a, FromJSON b) => FromJSON1 ((,,) a b) where
 
 instance (FromJSON a, FromJSON b, FromJSON c) => FromJSON (a, b, c) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b) => FromJSON2 ((,,,) a b) where
@@ -2623,6 +2783,7 @@ instance (FromJSON a, FromJSON b, FromJSON c) => FromJSON1 ((,,,) a b c) where
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d) => FromJSON (a, b, c, d) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c) => FromJSON2 ((,,,,) a b c) where
@@ -2642,6 +2803,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d) => FromJSON1 ((,,,,) a
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e) => FromJSON (a, b, c, d, e) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d) => FromJSON2 ((,,,,,) a b c d) where
@@ -2662,6 +2824,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e) => FromJSO
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f) => FromJSON (a, b, c, d, e, f) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e) => FromJSON2 ((,,,,,,) a b c d e) where
@@ -2683,6 +2846,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g) => FromJSON (a, b, c, d, e, f, g) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f) => FromJSON2 ((,,,,,,,) a b c d e f) where
@@ -2705,6 +2869,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h) => FromJSON (a, b, c, d, e, f, g, h) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g) => FromJSON2 ((,,,,,,,,) a b c d e f g) where
@@ -2728,6 +2893,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i) => FromJSON (a, b, c, d, e, f, g, h, i) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h) => FromJSON2 ((,,,,,,,,,) a b c d e f g h) where
@@ -2752,6 +2918,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j) => FromJSON (a, b, c, d, e, f, g, h, i, j) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i) => FromJSON2 ((,,,,,,,,,,) a b c d e f g h i) where
@@ -2777,6 +2944,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j, FromJSON k) => FromJSON (a, b, c, d, e, f, g, h, i, j, k) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j) => FromJSON2 ((,,,,,,,,,,,) a b c d e f g h i j) where
@@ -2803,6 +2971,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j, FromJSON k, FromJSON l) => FromJSON (a, b, c, d, e, f, g, h, i, j, k, l) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j, FromJSON k) => FromJSON2 ((,,,,,,,,,,,,) a b c d e f g h i j k) where
@@ -2830,6 +2999,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j, FromJSON k, FromJSON l, FromJSON m) => FromJSON (a, b, c, d, e, f, g, h, i, j, k, l, m) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j, FromJSON k, FromJSON l) => FromJSON2 ((,,,,,,,,,,,,,) a b c d e f g h i j k l) where
@@ -2858,6 +3028,7 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j, FromJSON k, FromJSON l, FromJSON m, FromJSON n) => FromJSON (a, b, c, d, e, f, g, h, i, j, k, l, m, n) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON
 
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j, FromJSON k, FromJSON l, FromJSON m) => FromJSON2 ((,,,,,,,,,,,,,,) a b c d e f g h i j k l m) where
@@ -2887,3 +3058,4 @@ instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f
 
 instance (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f, FromJSON g, FromJSON h, FromJSON i, FromJSON j, FromJSON k, FromJSON l, FromJSON m, FromJSON n, FromJSON o) => FromJSON (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) where
     parseJSON = parseJSON2
+    parseJSONList = listParser parseJSON

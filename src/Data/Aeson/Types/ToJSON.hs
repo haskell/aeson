@@ -1,3 +1,4 @@
+{-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DefaultSignatures #-}
 {-# LANGUAGE DerivingVia #-}
@@ -32,11 +33,19 @@ module Data.Aeson.Types.ToJSON
     , omitField2
     -- * Generic JSON classes
     , GToJSON'(..)
+    , GToJSON
+    , GToEncoding
     , ToArgs(..)
     , genericToJSON
     , genericToEncoding
     , genericLiftToJSON
     , genericLiftToEncoding
+    , defaultToJSONList
+    , defaultToEncodingList
+    , defaultLiftToJSONList
+    , defaultLiftToEncodingList
+    , defaultLiftToJSONList2
+    , defaultLiftToEncodingList2
     -- * Classes and types for map keys
     , ToJSONKey(..)
     , ToJSONKeyFunction(..)
@@ -166,6 +175,9 @@ class GToJSON' enc arity f where
     -- and 'liftToEncoding' (if the @arity@ is 'One').
     gToJSON :: Options -> ToArgs enc arity a -> f a -> enc
 
+type GToJSON = GToJSON' Value
+type GToEncoding = GToJSON' Encoding
+
 -- | A 'ToArgs' value either stores nothing (for 'ToJSON') or it stores the three
 -- function arguments that encode occurrences of the type parameter (for
 -- 'ToJSON1').
@@ -176,32 +188,36 @@ data ToArgs res arity a where
 -- | A configurable generic JSON creator. This function applied to
 -- 'defaultOptions' is used as the default for 'toJSON' when the type
 -- is an instance of 'Generic'.
-genericToJSON :: (Generic a, GToJSON' Value Zero (Rep a))
+genericToJSON :: (Generic a, GToJSON Zero (Rep a))
               => Options -> a -> Value
 genericToJSON opts = gToJSON opts NoToArgs . from
+{-# INLINE genericToJSON #-}
 
 -- | A configurable generic JSON creator. This function applied to
 -- 'defaultOptions' is used as the default for 'liftToJSON' when the type
 -- is an instance of 'Generic1'.
-genericLiftToJSON :: (Generic1 f, GToJSON' Value One (Rep1 f))
+genericLiftToJSON :: (Generic1 f, GToJSON One (Rep1 f))
                   => Options -> (a -> Bool) -> (a -> Value) -> ([a] -> Value)
                   -> f a -> Value
-genericLiftToJSON opts o tj tjl = gToJSON opts (To1Args o tj tjl) . from1
+genericLiftToJSON opts = \o tj tjl -> gToJSON opts (To1Args o tj tjl) . from1
+{-# INLINE genericLiftToJSON #-}
 
 -- | A configurable generic JSON encoder. This function applied to
 -- 'defaultOptions' is used as the default for 'toEncoding' when the type
 -- is an instance of 'Generic'.
-genericToEncoding :: (Generic a, GToJSON' Encoding Zero (Rep a))
+genericToEncoding :: (Generic a, GToEncoding Zero (Rep a))
                   => Options -> a -> Encoding
 genericToEncoding opts = gToJSON opts NoToArgs . from
+{-# INLINE genericToEncoding #-}
 
 -- | A configurable generic JSON encoder. This function applied to
 -- 'defaultOptions' is used as the default for 'liftToEncoding' when the type
 -- is an instance of 'Generic1'.
-genericLiftToEncoding :: (Generic1 f, GToJSON' Encoding One (Rep1 f))
+genericLiftToEncoding :: (Generic1 f, GToEncoding One (Rep1 f))
                       => Options -> (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding)
                       -> f a -> Encoding
-genericLiftToEncoding opts o te tel = gToJSON opts (To1Args o te tel) . from1
+genericLiftToEncoding opts = \o te tel -> gToJSON opts (To1Args o te tel) . from1
+{-# INLINE genericLiftToEncoding #-}
 
 -------------------------------------------------------------------------------
 -- Class
@@ -293,7 +309,7 @@ class ToJSON a where
     -- | Convert a Haskell value to a JSON-friendly intermediate type.
     toJSON     :: a -> Value
 
-    default toJSON :: (Generic a, GToJSON' Value Zero (Rep a)) => a -> Value
+    default toJSON :: (Generic a, GToJSON Zero (Rep a)) => a -> Value
     toJSON = genericToJSON defaultOptions
 
     -- | Encode a Haskell value as JSON.
@@ -317,10 +333,10 @@ class ToJSON a where
     toEncoding = E.value . toJSON
 
     toJSONList :: [a] -> Value
-    toJSONList = listValue toJSON
+    toJSONList = defaultToJSONList
 
     toEncodingList :: [a] -> Encoding
-    toEncodingList = listEncoding toEncoding
+    toEncodingList = defaultToEncodingList
 
     -- | Defines when it is acceptable to omit a field of this type from a record.
     -- Used by @('.?=')@ operator, and Generics and TH deriving
@@ -331,9 +347,49 @@ class ToJSON a where
     omitField = const False
 
 -- | @since 2.1.0.0
-instance (Generic a, GToJSON' Value Zero (Rep a), GToJSON' Encoding Zero (Rep a)) => ToJSON (Generically a) where
+instance (Generic a, GToJSON Zero (Rep a), GToEncoding Zero (Rep a)) => ToJSON (Generically a) where
     toJSON     = coerce (genericToJSON     defaultOptions :: a -> Value)
     toEncoding = coerce (genericToEncoding defaultOptions :: a -> Encoding)
+    toJSONList = defaultToJSONList
+    toEncodingList = defaultToEncodingList
+    {-# INLINE toJSON #-}
+    {-# INLINE toEncoding #-}
+    {-# INLINE toJSONList #-}
+    {-# INLINE toEncodingList #-}
+
+-- | Default definition of 'toJSONList'
+--
+-- This is intended for user-defined variants of 'Generically' with custom options.
+-- See also 'Data.Aeson.defaultParseJSONList' for notes on 'Generically' and inlining.
+--
+-- @since 2.3.4.0
+defaultToJSONList :: ToJSON a => [a] -> Value
+defaultToJSONList = toJSONListWith toJSON
+{-# INLINE defaultToJSONList #-}
+
+-- | The loop of 'defaultToJSONList'.
+--
+-- See 'Data.Aeson.defaultParseJSONList' in "Data.Aeson.Types.FromJSON" for notes on inlining.
+toJSONListWith :: (a -> Value) -> [a] -> Value
+toJSONListWith = listValue
+{-# NOINLINE toJSONListWith #-}
+
+-- | Default definition of 'toEncodingList'
+--
+-- This is intended for user-defined variants of 'Generically' with custom options.
+-- See also 'Data.Aeson.defaultParseJSONList' for notes on 'Generically' and inlining.
+--
+-- @since 2.3.4.0
+defaultToEncodingList :: ToJSON a => [a] -> Encoding
+defaultToEncodingList = toEncodingListWith toEncoding
+{-# INLINE defaultToEncodingList #-}
+
+-- | The loop of 'defaultToEncodingList'.
+--
+-- See 'Data.Aeson.defaultParseJSONList' in "Data.Aeson.Types.FromJSON" for notes on inlining.
+toEncodingListWith :: (a -> Encoding) -> [a] -> Encoding
+toEncodingListWith = listEncoding
+{-# NOINLINE toEncodingListWith #-}
 
 -------------------------------------------------------------------------------
 -- Object key-value pairs
@@ -649,34 +705,61 @@ instance GetConName f => GToJSONKey f
 class ToJSON1 f where
     liftToJSON :: (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> f a -> Value
 
-    default liftToJSON :: (Generic1 f, GToJSON' Value One (Rep1 f))
+    default liftToJSON :: (Generic1 f, GToJSON One (Rep1 f))
                        => (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> f a -> Value
     liftToJSON = genericLiftToJSON defaultOptions
 
     liftToJSONList :: (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> [f a] -> Value
-    liftToJSONList o f g = listValue (liftToJSON o f g)
+    liftToJSONList = defaultLiftToJSONList
 
     liftToEncoding :: (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> f a -> Encoding
 
-    default liftToEncoding :: (Generic1 f, GToJSON' Encoding One (Rep1 f))
+    default liftToEncoding :: (Generic1 f, GToEncoding One (Rep1 f))
                            => (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding)
                            -> f a -> Encoding
     liftToEncoding = genericLiftToEncoding defaultOptions
 
     liftToEncodingList :: (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> [f a] -> Encoding
-    liftToEncodingList o f g = listEncoding (liftToEncoding o f g)
+    liftToEncodingList = defaultLiftToEncodingList
 
     -- | @since 2.2.0.0
     liftOmitField :: (a -> Bool) -> f a -> Bool
     liftOmitField _ _ = False
 
 -- | @since 2.1.0.0
-instance (Generic1 f, GToJSON' Value One (Rep1 f), GToJSON' Encoding One (Rep1 f)) => ToJSON1 (Generically1 f) where
+instance (Generic1 f, GToJSON One (Rep1 f), GToEncoding One (Rep1 f)) => ToJSON1 (Generically1 f) where
     liftToJSON :: forall a. (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> Generically1 f a -> Value
     liftToJSON = coerce (genericLiftToJSON defaultOptions :: (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> f a -> Value)
+    {-# INLINE liftToJSON #-}
 
     liftToEncoding :: forall a. (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> Generically1 f a -> Encoding
     liftToEncoding = coerce (genericLiftToEncoding defaultOptions :: (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> f a -> Encoding)
+    {-# INLINE liftToEncoding #-}
+
+    liftToJSONList = defaultLiftToJSONList
+    liftToEncodingList = defaultLiftToEncodingList
+    {-# INLINE liftToJSONList #-}
+    {-# INLINE liftToEncodingList #-}
+
+-- | Default definition of 'liftToJSONList'
+--
+-- This is intended for user-defined variants of 'Generically1' with custom options.
+-- See also 'Data.Aeson.defaultParseJSONList' for notes on 'Generically1' and inlining.
+--
+-- @since 2.3.4.0
+defaultLiftToJSONList :: ToJSON1 f => (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> [f a] -> Value
+defaultLiftToJSONList = \o f g -> toJSONListWith (liftToJSON o f g)
+{-# INLINE defaultLiftToJSONList #-}
+
+-- | Default definition of 'liftToEncodingList'
+--
+-- This is intended for user-defined variants of 'Generically1' with custom options.
+-- See also 'Data.Aeson.defaultParseJSONList' for notes on 'Generically1' and inlining.
+--
+-- @since 2.3.4.0
+defaultLiftToEncodingList :: ToJSON1 f => (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> [f a] -> Encoding
+defaultLiftToEncodingList = \o f g -> toEncodingListWith (liftToEncoding o f g)
+{-# INLINE defaultLiftToEncodingList #-}
 
 -- | Lift the standard 'toJSON' function through the type constructor.
 toJSON1 :: (ToJSON1 f, ToJSON a) => f a -> Value
@@ -701,11 +784,11 @@ omitField1 = liftOmitField omitField
 class ToJSON2 f where
     liftToJSON2 :: (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> (b -> Bool) -> (b -> Value) -> ([b] -> Value) -> f a b -> Value
     liftToJSONList2 ::  (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> (b -> Bool) -> (b -> Value) -> ([b] -> Value) -> [f a b] -> Value
-    liftToJSONList2 oa fa ga ob fb gb = listValue (liftToJSON2 oa fa ga ob fb gb)
+    liftToJSONList2 = defaultLiftToJSONList2
 
     liftToEncoding2 ::  (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> (b -> Bool) -> (b -> Encoding) -> ([b] -> Encoding) -> f a b -> Encoding
     liftToEncodingList2 ::  (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> (b -> Bool) -> (b -> Encoding) -> ([b] -> Encoding) -> [f a b] -> Encoding
-    liftToEncodingList2 oa fa ga ob fb gb = listEncoding (liftToEncoding2 oa fa ga ob fb gb)
+    liftToEncodingList2 = defaultLiftToEncodingList2
 
     -- | @since 2.2.0.0
     liftOmitField2 :: (a -> Bool) -> (b -> Bool) -> f a b -> Bool
@@ -724,6 +807,20 @@ toEncoding2 = liftToEncoding2 omitField toEncoding toEncodingList omitField toEn
 omitField2 :: (ToJSON2 f, ToJSON a, ToJSON b) => f a b -> Bool
 omitField2 = liftOmitField2 omitField omitField
 {-# INLINE omitField2 #-}
+
+-- | Default definition of 'liftToJSONList2'
+--
+-- @since 2.3.4.0
+defaultLiftToJSONList2 :: ToJSON2 f => (a -> Bool) -> (a -> Value) -> ([a] -> Value) -> (b -> Bool) -> (b -> Value) -> ([b] -> Value) -> [f a b] -> Value
+defaultLiftToJSONList2 = \oa fa ga ob fb gb -> toJSONListWith (liftToJSON2 oa fa ga ob fb gb)
+{-# INLINE defaultLiftToJSONList2 #-}
+
+-- | Default definition of 'liftToEncodingList2'
+--
+-- @since 2.3.4.0
+defaultLiftToEncodingList2 :: ToJSON2 f => (a -> Bool) -> (a -> Encoding) -> ([a] -> Encoding) -> (b -> Bool) -> (b -> Encoding) -> ([b] -> Encoding) -> [f a b] -> Encoding
+defaultLiftToEncodingList2 = \oa fa ga ob fb gb -> toEncodingListWith (liftToEncoding2 oa fa ga ob fb gb)
+{-# INLINE defaultLiftToEncodingList2 #-}
 
 -------------------------------------------------------------------------------
 -- Encoding functions
@@ -772,6 +869,7 @@ instance (ToJSON a) => ToJSON [a] where
     toJSON = toJSON1
 
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- Generic toJSON / toEncoding
@@ -1326,6 +1424,7 @@ instance ToJSON a => ToJSON (Const a b) where
     toJSON (Const x) = toJSON x
     toEncoding (Const x) = toEncoding x
     omitField (Const x) = omitField x
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSONKey a) => ToJSONKey (Const a b) where
     toJSONKey = contramap getConst toJSONKey
@@ -1344,6 +1443,7 @@ instance (ToJSON a) => ToJSON (Maybe a) where
     toJSON = toJSON1
     omitField = omitField1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 
 instance ToJSON2 Either where
@@ -1360,10 +1460,12 @@ instance (ToJSON a) => ToJSON1 (Either a) where
 instance (ToJSON a, ToJSON b) => ToJSON (Either a b) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSON Void where
     toJSON = absurd
     toEncoding = absurd
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 2.1.2.0
 instance ToJSONKey Void where
@@ -1372,6 +1474,7 @@ instance ToJSONKey Void where
 instance ToJSON Bool where
     toJSON = Bool
     toEncoding = E.bool
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Bool where
     toJSONKey = toJSONKeyText $ \x -> if x then "true" else "false"
@@ -1380,6 +1483,7 @@ instance ToJSONKey Bool where
 instance ToJSON Ordering where
   toJSON     = toJSON     . orderingToText
   toEncoding = toEncoding . orderingToText
+  toEncodingList = listEncoding toEncoding
 
 orderingToText :: Ordering -> T.Text
 orderingToText o = case o of
@@ -1391,6 +1495,7 @@ instance ToJSON () where
     toJSON _ = emptyArray
     toEncoding _ = emptyArray_
     omitField _ = True
+    toEncodingList = listEncoding toEncoding
 
 
 instance ToJSON Char where
@@ -1404,6 +1509,7 @@ instance ToJSON Char where
 instance ToJSON Double where
     toJSON = realFloatToJSON
     toEncoding = E.double
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Double where
     toJSONKey = toJSONKeyTextEnc E.doubleText
@@ -1411,6 +1517,7 @@ instance ToJSONKey Double where
 instance ToJSON Float where
     toJSON = realFloatToJSON
     toEncoding = E.float
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Float where
     toJSONKey = toJSONKeyTextEnc E.floatText
@@ -1424,6 +1531,7 @@ instance (ToJSON a, Integral a) => ToJSON (Ratio a) where
     toEncoding r = E.pairs $
         "numerator" .= numerator r <>
         "denominator" .= denominator r
+    toEncodingList = listEncoding toEncoding
 
 -- | A complex number @x+iy@ is encoded as an array @[x, y]@.
 --
@@ -1438,10 +1546,12 @@ instance ToJSON a => ToJSON (Complex a) where
         [ toEncoding i
         , toEncoding q
         ]
+    toEncodingList = listEncoding toEncoding
 
 instance HasResolution a => ToJSON (Fixed a) where
     toJSON = Number . realToFrac
     toEncoding = E.scientific . realToFrac
+    toEncodingList = listEncoding toEncoding
 
 instance HasResolution a => ToJSONKey (Fixed a) where
     toJSONKey = toJSONKeyTextEnc (E.scientificText . realToFrac)
@@ -1449,6 +1559,7 @@ instance HasResolution a => ToJSONKey (Fixed a) where
 instance ToJSON Int where
     toJSON = Number . fromIntegral
     toEncoding = E.int
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Int where
     toJSONKey = toJSONKeyTextEnc E.intText
@@ -1457,6 +1568,7 @@ instance ToJSONKey Int where
 instance ToJSON Integer where
     toJSON = Number . fromInteger
     toEncoding = E.integer
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Integer where
     toJSONKey = toJSONKeyTextEnc E.integerText
@@ -1465,6 +1577,7 @@ instance ToJSONKey Integer where
 instance ToJSON Natural where
     toJSON = toJSON . toInteger
     toEncoding = toEncoding . toInteger
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Natural where
     toJSONKey = toJSONKeyTextEnc (E.integerText . toInteger)
@@ -1473,6 +1586,7 @@ instance ToJSONKey Natural where
 instance ToJSON Int8 where
     toJSON = Number . fromIntegral
     toEncoding = E.int8
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Int8 where
     toJSONKey = toJSONKeyTextEnc E.int8Text
@@ -1481,6 +1595,7 @@ instance ToJSONKey Int8 where
 instance ToJSON Int16 where
     toJSON = Number . fromIntegral
     toEncoding = E.int16
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Int16 where
     toJSONKey = toJSONKeyTextEnc E.int16Text
@@ -1489,6 +1604,7 @@ instance ToJSONKey Int16 where
 instance ToJSON Int32 where
     toJSON = Number . fromIntegral
     toEncoding = E.int32
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Int32 where
     toJSONKey = toJSONKeyTextEnc E.int32Text
@@ -1497,6 +1613,7 @@ instance ToJSONKey Int32 where
 instance ToJSON Int64 where
     toJSON = Number . fromIntegral
     toEncoding = E.int64
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Int64 where
     toJSONKey = toJSONKeyTextEnc E.int64Text
@@ -1504,6 +1621,7 @@ instance ToJSONKey Int64 where
 instance ToJSON Word where
     toJSON = Number . fromIntegral
     toEncoding = E.word
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Word where
     toJSONKey = toJSONKeyTextEnc E.wordText
@@ -1512,6 +1630,7 @@ instance ToJSONKey Word where
 instance ToJSON Word8 where
     toJSON = Number . fromIntegral
     toEncoding = E.word8
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Word8 where
     toJSONKey = toJSONKeyTextEnc E.word8Text
@@ -1520,6 +1639,7 @@ instance ToJSONKey Word8 where
 instance ToJSON Word16 where
     toJSON = Number . fromIntegral
     toEncoding = E.word16
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Word16 where
     toJSONKey = toJSONKeyTextEnc E.word16Text
@@ -1528,6 +1648,7 @@ instance ToJSONKey Word16 where
 instance ToJSON Word32 where
     toJSON = Number . fromIntegral
     toEncoding = E.word32
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Word32 where
     toJSONKey = toJSONKeyTextEnc E.word32Text
@@ -1536,6 +1657,7 @@ instance ToJSONKey Word32 where
 instance ToJSON Word64 where
     toJSON = Number . fromIntegral
     toEncoding = E.word64
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Word64 where
     toJSONKey = toJSONKeyTextEnc E.word64Text
@@ -1543,10 +1665,12 @@ instance ToJSONKey Word64 where
 instance ToJSON CTime where
     toJSON (CTime i) = toJSON i
     toEncoding (CTime i) = toEncoding i
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSON Text where
     toJSON = String
     toEncoding = E.text
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Text where
     toJSONKey = toJSONKeyText id
@@ -1554,6 +1678,7 @@ instance ToJSONKey Text where
 instance ToJSON LT.Text where
     toJSON = String . LT.toStrict
     toEncoding = E.lazyText
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey LT.Text where
     toJSONKey = toJSONKeyText LT.toStrict
@@ -1562,6 +1687,7 @@ instance ToJSONKey LT.Text where
 instance ToJSON ST.ShortText where
     toJSON = String . ST.toText
     toEncoding = E.shortText
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 2.0.2.0
 instance ToJSONKey ST.ShortText where
@@ -1571,6 +1697,7 @@ instance ToJSONKey ST.ShortText where
 instance ToJSON Version where
     toJSON = toJSON . showVersion
     toEncoding = toEncoding . showVersion
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Version where
     toJSONKey = toJSONKeyKey (Key.fromString . showVersion)
@@ -1586,6 +1713,7 @@ instance ToJSON1 NonEmpty where
 instance (ToJSON a) => ToJSON (NonEmpty a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- scientific
@@ -1594,6 +1722,7 @@ instance (ToJSON a) => ToJSON (NonEmpty a) where
 instance ToJSON Scientific where
     toJSON = Number
     toEncoding = E.scientific
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Scientific where
     toJSONKey = toJSONKeyTextEnc E.scientificText
@@ -1609,6 +1738,7 @@ instance ToJSON1 DList.DList where
 instance (ToJSON a) => ToJSON (DList.DList a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 1.5.3.0
 instance ToJSON1 DNE.DNonEmpty where
@@ -1619,6 +1749,7 @@ instance ToJSON1 DNE.DNonEmpty where
 instance (ToJSON a) => ToJSON (DNE.DNonEmpty a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- OneTuple
@@ -1713,6 +1844,7 @@ instance (ToJSON1 f, ToJSON1 g) => ToJSON1 (Product f g) where
 instance (ToJSON1 f, ToJSON1 g, ToJSON a) => ToJSON (Product f g a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON1 f, ToJSON1 g) => ToJSON1 (Sum f g) where
     liftToJSON o tv tvl (InL x) = Object $ KM.singleton "InL" (liftToJSON o tv tvl x)
@@ -1724,6 +1856,7 @@ instance (ToJSON1 f, ToJSON1 g) => ToJSON1 (Sum f g) where
 instance (ToJSON1 f, ToJSON1 g, ToJSON a) => ToJSON (Sum f g a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- containers
@@ -1736,6 +1869,7 @@ instance ToJSON1 Seq.Seq where
 instance (ToJSON a) => ToJSON (Seq.Seq a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 
 instance ToJSON1 Set.Set where
@@ -1745,11 +1879,13 @@ instance ToJSON1 Set.Set where
 instance (ToJSON a) => ToJSON (Set.Set a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 
 instance ToJSON IntSet.IntSet where
     toJSON = toJSON . IntSet.toList
     toEncoding = toEncoding . IntSet.toList
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSON1 IntMap.IntMap where
     liftToJSON o t tol = liftToJSON (liftOmitField o) to' tol' . IntMap.toList
@@ -1765,6 +1901,7 @@ instance ToJSON1 IntMap.IntMap where
 instance ToJSON a => ToJSON (IntMap.IntMap a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 
 instance ToJSONKey k => ToJSON1 (M.Map k) where
@@ -1782,6 +1919,7 @@ instance ToJSONKey k => ToJSON1 (M.Map k) where
 instance (ToJSON v, ToJSONKey k) => ToJSON (M.Map k v) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 
 instance ToJSON1 Tree.Tree where
@@ -1804,6 +1942,7 @@ instance ToJSON1 Tree.Tree where
 instance (ToJSON v) => ToJSON (Tree.Tree v) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- uuid
@@ -1812,6 +1951,7 @@ instance (ToJSON v) => ToJSON (Tree.Tree v) where
 instance ToJSON UUID.UUID where
     toJSON = toJSON . UUID.toText
     toEncoding = E.unsafeToEncoding . EB.quote . B.byteString . UUID.toASCIIBytes
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey UUID.UUID where
     toJSONKey = ToJSONKeyText (Key.fromText . UUID.toText) $
@@ -1830,6 +1970,7 @@ instance (ToJSON a) => ToJSON (Vector a) where
 
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 encodeVector :: (ToJSON a, VG.Vector v a) => v a -> Encoding
 encodeVector = listEncoding toEncoding . VG.toList
@@ -1842,16 +1983,19 @@ vectorToJSON = Array . V.map toJSON . V.convert
 instance (Storable a, ToJSON a) => ToJSON (VS.Vector a) where
     toJSON = vectorToJSON
     toEncoding = encodeVector
+    toEncodingList = listEncoding toEncoding
 
 
 instance (VP.Prim a, ToJSON a) => ToJSON (VP.Vector a) where
     toJSON = vectorToJSON
     toEncoding = encodeVector
+    toEncodingList = listEncoding toEncoding
 
 
 instance (VG.Vector VU.Vector a, ToJSON a) => ToJSON (VU.Vector a) where
     toJSON = vectorToJSON
     toEncoding = encodeVector
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- unordered-containers
@@ -1864,6 +2008,7 @@ instance ToJSON1 HashSet.HashSet where
 instance (ToJSON a) => ToJSON (HashSet.HashSet a) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 
 instance ToJSONKey k => ToJSON1 (H.HashMap k) where
@@ -1882,6 +2027,7 @@ instance ToJSONKey k => ToJSON1 (H.HashMap k) where
 instance (ToJSON v, ToJSONKey k) => ToJSON (H.HashMap k v) where
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- Data.Aeson.KeyMap
@@ -1896,6 +2042,7 @@ instance (ToJSON v) => ToJSON (KM.KeyMap v) where
 
     toJSON = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- aeson
@@ -1904,6 +2051,7 @@ instance (ToJSON v) => ToJSON (KM.KeyMap v) where
 instance ToJSON Key where
     toJSON = toJSON . Key.toText
     toEncoding = E.key
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Key where
     toJSONKey = ToJSONKeyText id E.key
@@ -1911,11 +2059,13 @@ instance ToJSONKey Key where
 instance ToJSON Value where
     toJSON a = a
     toEncoding = E.value
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSON DotNetTime where
     toJSON = toJSON . dotNetTime
 
     toEncoding = toEncoding . dotNetTime
+    toEncodingList = listEncoding toEncoding
 
 dotNetTime :: DotNetTime -> String
 dotNetTime (DotNetTime t) = "/Date(" ++ show ms ++ ")/"
@@ -1932,14 +2082,17 @@ instance ToJSON a => ToJSON (PM.Array a) where
   -- constructor in Data.Vector.
   toJSON = toJSON . Exts.toList
   toEncoding = toEncoding . Exts.toList
+  toEncodingList = listEncoding toEncoding
 
 instance ToJSON a => ToJSON (PM.SmallArray a) where
   toJSON = toJSON . Exts.toList
   toEncoding = toEncoding . Exts.toList
+  toEncodingList = listEncoding toEncoding
 
 instance (PM.Prim a,ToJSON a) => ToJSON (PM.PrimArray a) where
   toJSON = toJSON . Exts.toList
   toEncoding = toEncoding . Exts.toList
+  toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- time
@@ -1948,6 +2101,7 @@ instance (PM.Prim a,ToJSON a) => ToJSON (PM.PrimArray a) where
 instance ToJSON Day where
     toJSON     = stringEncoding . E.day
     toEncoding = E.day
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Day where
     toJSONKey = toJSONKeyTextEnc E.day
@@ -1955,6 +2109,7 @@ instance ToJSONKey Day where
 instance ToJSON Month where
     toJSON     = stringEncoding . E.month
     toEncoding = E.month
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Month where
     toJSONKey = toJSONKeyTextEnc E.month
@@ -1962,6 +2117,7 @@ instance ToJSONKey Month where
 instance ToJSON Quarter where
     toJSON     = stringEncoding . E.quarter
     toEncoding = E.quarter
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey Quarter where
     toJSONKey = toJSONKeyTextEnc E.quarter
@@ -1969,6 +2125,7 @@ instance ToJSONKey Quarter where
 instance ToJSON TimeOfDay where
     toJSON     = stringEncoding . E.timeOfDay
     toEncoding = E.timeOfDay
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey TimeOfDay where
     toJSONKey = toJSONKeyTextEnc E.timeOfDay
@@ -1977,6 +2134,7 @@ instance ToJSONKey TimeOfDay where
 instance ToJSON LocalTime where
     toJSON     = stringEncoding . E.localTime
     toEncoding = E.localTime
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey LocalTime where
     toJSONKey = toJSONKeyTextEnc E.localTime
@@ -1985,6 +2143,7 @@ instance ToJSONKey LocalTime where
 instance ToJSON ZonedTime where
     toJSON     = stringEncoding . E.zonedTime
     toEncoding = E.zonedTime
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey ZonedTime where
     toJSONKey = toJSONKeyTextEnc E.zonedTime
@@ -1993,6 +2152,7 @@ instance ToJSONKey ZonedTime where
 instance ToJSON UTCTime where
     toJSON     = stringEncoding . E.utcTime
     toEncoding = E.utcTime
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey UTCTime where
     toJSONKey = toJSONKeyTextEnc E.utcTime
@@ -2010,11 +2170,13 @@ stringEncoding = String
 instance ToJSON NominalDiffTime where
     toJSON = Number . realToFrac
     toEncoding = E.scientific . realToFrac
+    toEncodingList = listEncoding toEncoding
 
 
 instance ToJSON DiffTime where
     toJSON = Number . realToFrac
     toEncoding = E.scientific . realToFrac
+    toEncodingList = listEncoding toEncoding
 
 -- | Encoded as number
 instance ToJSON SystemTime where
@@ -2022,6 +2184,7 @@ instance ToJSON SystemTime where
         toJSON (fromIntegral secs + fromIntegral nsecs / 1000000000 :: Nano)
     toEncoding (MkSystemTime secs nsecs) =
         toEncoding (fromIntegral secs + fromIntegral nsecs / 1000000000 :: Nano)
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSON CalendarDiffTime where
     toJSON (CalendarDiffTime m nt) = object
@@ -2030,6 +2193,7 @@ instance ToJSON CalendarDiffTime where
         ]
     toEncoding (CalendarDiffTime m nt) = E.pairs
         ("months" .= m <> "time" .= nt)
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSON CalendarDiffDays where
     toJSON (CalendarDiffDays m d) = object
@@ -2038,6 +2202,7 @@ instance ToJSON CalendarDiffDays where
         ]
     toEncoding (CalendarDiffDays m d) = E.pairs
         ("months" .= m <> "days" .= d)
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSON DayOfWeek where
     toJSON Monday    = "monday"
@@ -2049,6 +2214,7 @@ instance ToJSON DayOfWeek where
     toJSON Sunday    = "sunday"
 
     toEncoding = toEncodingDayOfWeek
+    toEncodingList = listEncoding toEncoding
 
 toEncodingDayOfWeek :: DayOfWeek -> E.Encoding' a
 toEncodingDayOfWeek Monday    = E.unsafeToEncoding "\"monday\""
@@ -2069,6 +2235,7 @@ instance ToJSON QuarterOfYear where
     toJSON Q4 = "q4"
 
     toEncoding = toEncodingQuarterOfYear
+    toEncodingList = listEncoding toEncoding
 
 toEncodingQuarterOfYear :: QuarterOfYear -> E.Encoding' a
 toEncodingQuarterOfYear Q1 = E.unsafeToEncoding "\"q1\""
@@ -2147,16 +2314,19 @@ instance ToJSON1 f => ToJSON (F.Fix f) where
     toJSON     = go where go (F.Fix f) = liftToJSON omitField go toJSONList f
     toEncoding = go where go (F.Fix f) = liftToEncoding omitField go toEncodingList f
     omitField  = go where go (F.Fix f) = liftOmitField go f
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 1.5.3.0
 instance (ToJSON1 f, Functor f) => ToJSON (F.Mu f) where
     toJSON     = F.foldMu (liftToJSON (const False) id (listValue id))
     toEncoding = F.foldMu (liftToEncoding (const False) id (listEncoding id))
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 1.5.3.0
 instance (ToJSON1 f, Functor f) => ToJSON (F.Nu f) where
     toJSON     = F.foldNu (liftToJSON (const False) id (listValue id))
     toEncoding = F.foldNu (liftToEncoding (const False) id (listEncoding id))
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- network-uri
@@ -2166,6 +2336,7 @@ instance (ToJSON1 f, Functor f) => ToJSON (F.Nu f) where
 instance ToJSON URI.URI where
     toJSON uri = toJSON (URI.uriToString id uri "")
     toEncoding = encodeURI
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 2.2.0.0
 instance ToJSONKey URI.URI where
@@ -2182,6 +2353,7 @@ encodeURI uri = E.string (URI.uriToString id uri "")
 instance (ToJSON a, ToJSON b) => ToJSON (S.These a b) where
     toJSON = toJSON . S.toLazy
     toEncoding = toEncoding . S.toLazy
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 1.5.3.0
 instance ToJSON2 S.These where
@@ -2197,6 +2369,7 @@ instance ToJSON a => ToJSON1 (S.These a) where
 instance (ToJSON a, ToJSON b) => ToJSON (S.Pair a b) where
     toJSON = toJSON . S.toLazy
     toEncoding = toEncoding . S.toLazy
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 1.5.3.0
 instance ToJSON2 S.Pair where
@@ -2212,6 +2385,7 @@ instance ToJSON a => ToJSON1 (S.Pair a) where
 instance (ToJSON a, ToJSON b) => ToJSON (S.Either a b) where
     toJSON = toJSON . S.toLazy
     toEncoding = toEncoding . S.toLazy
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 1.5.3.0
 instance ToJSON2 S.Either where
@@ -2228,6 +2402,7 @@ instance ToJSON a => ToJSON (S.Maybe a) where
     toJSON = toJSON . S.toLazy
     toEncoding = toEncoding . S.toLazy
     omitField = omitField . S.toLazy
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 1.5.3.0
 instance ToJSON1 S.Maybe where
@@ -2248,6 +2423,7 @@ instance ToJSON (Proxy a) where
     toJSON _ = Null
     toEncoding _ = E.null_
     omitField _ = True
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSON2 Tagged where
     liftToJSON2 _ _ _ _ t _ (Tagged x) = t x
@@ -2263,6 +2439,7 @@ instance ToJSON b => ToJSON (Tagged a b) where
     toJSON = toJSON1
     toEncoding = toEncoding1
     omitField = coerce (omitField @b)
+    toEncodingList = listEncoding toEncoding
 
 instance ToJSONKey b => ToJSONKey (Tagged a b) where
     toJSONKey = contramapToJSONKeyFunction unTagged toJSONKey
@@ -2281,6 +2458,7 @@ instance (ToJSON a, ToJSON b) => ToJSON (These a b) where
     toEncoding (This a)    = E.pairs $ "This" .= a
     toEncoding (That b)    = E.pairs $ "That" .= b
     toEncoding (These a b) = E.pairs $ "This" .= a <> "That" .= b
+    toEncodingList = listEncoding toEncoding
 
 -- | @since 1.5.1.0
 instance ToJSON2 These where
@@ -2318,6 +2496,7 @@ instance (ToJSON1 f, ToJSON1 g) => ToJSON1 (These1 f g) where
 instance (ToJSON1 f, ToJSON1 g, ToJSON a) => ToJSON (These1 f g a) where
     toJSON     = toJSON1
     toEncoding = toEncoding1
+    toEncodingList = listEncoding toEncoding
 
 -------------------------------------------------------------------------------
 -- Instances for converting t map keys
@@ -2355,6 +2534,7 @@ instance (ToJSON a, ToJSON b) => ToJSON (a, b) where
     toJSON = toJSON2
     toEncoding = toEncoding2
     -- omitField = omitField2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a) => ToJSON2 ((,,) a) where
     liftToJSON2 _ toB _ _ toC _ (a, b, c) = Array $ V.create $ do
@@ -2377,6 +2557,7 @@ instance (ToJSON a, ToJSON b) => ToJSON1 ((,,) a b) where
 instance (ToJSON a, ToJSON b, ToJSON c) => ToJSON (a, b, c) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b) => ToJSON2 ((,,,) a b) where
     liftToJSON2 _ toC _ _ toD _ (a, b, c, d) = Array $ V.create $ do
@@ -2401,6 +2582,7 @@ instance (ToJSON a, ToJSON b, ToJSON c) => ToJSON1 ((,,,) a b c) where
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d) => ToJSON (a, b, c, d) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c) => ToJSON2 ((,,,,) a b c) where
     liftToJSON2 _ toD _ _ toE _ (a, b, c, d, e) = Array $ V.create $ do
@@ -2427,6 +2609,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d) => ToJSON1 ((,,,,) a b c d) wh
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e) => ToJSON (a, b, c, d, e) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d) => ToJSON2 ((,,,,,) a b c d) where
     liftToJSON2 _ toE _ _ toF _ (a, b, c, d, e, f) = Array $ V.create $ do
@@ -2455,6 +2638,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e) => ToJSON1 ((,,,,,) 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f) => ToJSON (a, b, c, d, e, f) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e) => ToJSON2 ((,,,,,,) a b c d e) where
     liftToJSON2 _ toF _ _ toG _ (a, b, c, d, e, f, g) = Array $ V.create $ do
@@ -2485,6 +2669,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f) => ToJSON1
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g) => ToJSON (a, b, c, d, e, f, g) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f) => ToJSON2 ((,,,,,,,) a b c d e f) where
     liftToJSON2 _ toG _ _ toH _ (a, b, c, d, e, f, g, h) = Array $ V.create $ do
@@ -2517,6 +2702,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g) 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h) => ToJSON (a, b, c, d, e, f, g, h) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g) => ToJSON2 ((,,,,,,,,) a b c d e f g) where
     liftToJSON2 _ toH _ _ toI _ (a, b, c, d, e, f, g, h, i) = Array $ V.create $ do
@@ -2551,6 +2737,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i) => ToJSON (a, b, c, d, e, f, g, h, i) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h) => ToJSON2 ((,,,,,,,,,) a b c d e f g h) where
     liftToJSON2 _ toI _ _ toJ _ (a, b, c, d, e, f, g, h, i, j) = Array $ V.create $ do
@@ -2587,6 +2774,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j) => ToJSON (a, b, c, d, e, f, g, h, i, j) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i) => ToJSON2 ((,,,,,,,,,,) a b c d e f g h i) where
     liftToJSON2 _ toJ _ _ toK _ (a, b, c, d, e, f, g, h, i, j, k) = Array $ V.create $ do
@@ -2625,6 +2813,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j, ToJSON k) => ToJSON (a, b, c, d, e, f, g, h, i, j, k) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j) => ToJSON2 ((,,,,,,,,,,,) a b c d e f g h i j) where
     liftToJSON2 _ toK _ _ toL _ (a, b, c, d, e, f, g, h, i, j, k, l) = Array $ V.create $ do
@@ -2665,6 +2854,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j, ToJSON k, ToJSON l) => ToJSON (a, b, c, d, e, f, g, h, i, j, k, l) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j, ToJSON k) => ToJSON2 ((,,,,,,,,,,,,) a b c d e f g h i j k) where
     liftToJSON2 _ toL _ _ toM _ (a, b, c, d, e, f, g, h, i, j, k, l, m) = Array $ V.create $ do
@@ -2707,6 +2897,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j, ToJSON k, ToJSON l, ToJSON m) => ToJSON (a, b, c, d, e, f, g, h, i, j, k, l, m) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j, ToJSON k, ToJSON l) => ToJSON2 ((,,,,,,,,,,,,,) a b c d e f g h i j k l) where
     liftToJSON2 _ toM _ _ toN _ (a, b, c, d, e, f, g, h, i, j, k, l, m, n) = Array $ V.create $ do
@@ -2751,6 +2942,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j, ToJSON k, ToJSON l, ToJSON m, ToJSON n) => ToJSON (a, b, c, d, e, f, g, h, i, j, k, l, m, n) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j, ToJSON k, ToJSON l, ToJSON m) => ToJSON2 ((,,,,,,,,,,,,,,) a b c d e f g h i j k l m) where
     liftToJSON2 _ toN _ _ toO _ (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) = Array $ V.create $ do
@@ -2797,6 +2989,7 @@ instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, 
 instance (ToJSON a, ToJSON b, ToJSON c, ToJSON d, ToJSON e, ToJSON f, ToJSON g, ToJSON h, ToJSON i, ToJSON j, ToJSON k, ToJSON l, ToJSON m, ToJSON n, ToJSON o) => ToJSON (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) where
     toJSON = toJSON2
     toEncoding = toEncoding2
+    toEncodingList = listEncoding toEncoding
 
 --------------------------------------------------------------------------------
 
