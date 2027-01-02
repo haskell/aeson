@@ -2188,7 +2188,7 @@ instance FromJSON DotNetTime where
     parseJSON = withText "DotNetTime" $ \t ->
         case T.stripPrefix "/Date(" t >>= T.stripSuffix ")/" of
             Just body | Just ms <- parseDotNetMillis body ->
-                pure (DotNetTime (posixSecondsToUTCTime (fromRational (ms % 1000))))
+                pure (DotNetTime (posixSecondsToUTCTime (fromInteger ms / 1000)))
             _ -> fail "could not parse .NET time"
 
 parseDotNetMillis :: T.Text -> Maybe Integer
