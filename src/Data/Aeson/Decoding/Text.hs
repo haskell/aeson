@@ -5,6 +5,8 @@
 {-# LANGUAGE ViewPatterns        #-}
 {-# OPTIONS_GHC -O2 #-}
 -- | Parser from strict 'Text' to 'Tokens'.
+--
+-- @since 2.2.1.0
 module Data.Aeson.Decoding.Text (
     textToTokens,
 ) where

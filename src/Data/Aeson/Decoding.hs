@@ -1,7 +1,8 @@
 {-# LANGUAGE RankNTypes          #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 -- | Conversion to and from @aeson@ 'A.Value'.
--- 
+--
+-- @since 2.1.2.0
 module Data.Aeson.Decoding (
     decode,
     eitherDecode,
