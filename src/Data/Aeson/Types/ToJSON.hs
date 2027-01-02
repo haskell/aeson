@@ -92,8 +92,8 @@ import Data.Time.Calendar.Month.Compat (Month)
 import Data.Time.Calendar.Quarter.Compat (Quarter, QuarterOfYear (..))
 import Data.Time.Calendar.Compat (CalendarDiffDays (..), DayOfWeek (..))
 import Data.Time.LocalTime.Compat (CalendarDiffTime (..))
+import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Data.Time.Clock.System.Compat (SystemTime (..))
-import Data.Time.Format.Compat (FormatTime, formatTime, defaultTimeLocale)
 import Data.Tuple.Solo (Solo (..), getSolo)
 import Data.Version (Version, showVersion)
 import Foreign.Storable (Storable)
@@ -1918,11 +1918,10 @@ instance ToJSON DotNetTime where
     toEncoding = toEncoding . dotNetTime
 
 dotNetTime :: DotNetTime -> String
-dotNetTime (DotNetTime t) = secs ++ formatMillis t ++ ")/"
-  where secs  = formatTime defaultTimeLocale "/Date(%s" t
-
-formatMillis :: (FormatTime t) => t -> String
-formatMillis = take 3 . formatTime defaultTimeLocale "%q"
+dotNetTime (DotNetTime t) = "/Date(" ++ show ms ++ ")/"
+  where
+    ms :: Integer
+    ms = floor (utcTimeToPOSIXSeconds t * 1000)
 
 -------------------------------------------------------------------------------
 -- primitive

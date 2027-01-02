@@ -67,6 +67,7 @@ import Regression.Issue687
 import Regression.Issue967
 import Regression.Issue1138
 import Regression.Issue1198
+import Regression.Issue1213
 import UnitTests.OmitNothingFieldsNote
 import UnitTests.FromJSONKey
 import UnitTests.Hashable
@@ -610,6 +611,7 @@ tests = testGroup "unit" [
   , issue967
   , issue1138
   , issue1198
+  , issue1213
   , keyMapInsertWithTests
   , omitNothingFieldsNoteTests
   , noThunksTests

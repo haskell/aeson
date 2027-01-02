@@ -96,6 +96,7 @@ import Data.Aeson.Types.Generic
 import Data.Aeson.Types.Internal
 import Data.Bits (unsafeShiftR)
 import Data.Char (isAlphaNum, isDigit)
+import Data.Integer.Conversion (textToInteger)
 import Data.Complex (Complex(..))
 import Data.Fixed (Fixed, HasResolution (resolution), Nano)
 import Data.Functor.Compose (Compose(..))
@@ -117,8 +118,8 @@ import Data.Time.Calendar.Compat (CalendarDiffDays (..), DayOfWeek (..))
 import Data.Time.Calendar.Month.Compat (Month)
 import Data.Time.Calendar.Quarter.Compat (Quarter, QuarterOfYear (..))
 import Data.Time.LocalTime.Compat (CalendarDiffTime (..))
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Time.Clock.System.Compat (SystemTime (..))
-import Data.Time.Format.Compat (parseTimeM, defaultTimeLocale)
 import Data.Traversable as Tr (sequence)
 import Data.Tuple.Solo (Solo (..))
 import Data.Type.Coercion (Coercion (..))
@@ -2185,11 +2186,24 @@ instance FromJSON Value where
 
 instance FromJSON DotNetTime where
     parseJSON = withText "DotNetTime" $ \t ->
-        let (s,m) = T.splitAt (T.length t - 5) t
-            t'    = T.concat [s,".",m]
-        in case parseTimeM True defaultTimeLocale "/Date(%s%Q)/" (unpack t') of
-             Just d -> pure (DotNetTime d)
-             _      -> fail "could not parse .NET time"
+        case T.stripPrefix "/Date(" t >>= T.stripSuffix ")/" of
+            Just body | Just ms <- parseDotNetMillis body ->
+                pure (DotNetTime (posixSecondsToUTCTime (fromInteger ms / 1000)))
+            _ -> fail "could not parse .NET time"
+
+parseDotNetMillis :: T.Text -> Maybe Integer
+parseDotNetMillis body =
+    case T.uncons body of
+      Just ('-', digits) -> parseDigits negate digits
+      Just ('+', digits) -> parseDigits id digits
+      _                  -> parseDigits id body
+  where
+    parseDigits f digits
+      | not (T.null digits) && T.all isAsciiDigit digits =
+          Just (f (textToInteger digits))
+      | otherwise = Nothing
+
+    isAsciiDigit c = '0' <= c && c <= '9'
 
 -------------------------------------------------------------------------------
 -- primitive
