@@ -4,6 +4,8 @@
 {-# LANGUAGE ViewPatterns        #-}
 {-# OPTIONS_GHC -O2 #-}
 -- | Parser from strict 'ByteString' to 'Tokens'.
+--
+-- @since 2.1.2.0
 module Data.Aeson.Decoding.ByteString (
     bsToTokens,
 ) where

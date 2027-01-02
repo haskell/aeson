@@ -1,4 +1,6 @@
 -- | Token definitions.
+--
+-- @since 2.1.2.0
 module Data.Aeson.Decoding.Tokens (
     -- * Types
     Tokens (..),

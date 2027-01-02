@@ -1,5 +1,7 @@
 {-# LANGUAGE UnboxedTuples, BangPatterns #-}
 -- | JSON Canonicalization Scheme https://datatracker.ietf.org/doc/html/rfc8785
+--
+-- @since 2.2.1.0
 module Data.Aeson.RFC8785 (
     encodeCanonical,
 ) where
